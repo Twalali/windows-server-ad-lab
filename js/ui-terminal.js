@@ -5,11 +5,13 @@
   const t = Lab.t;
   const { h, dialog, alert: alertBox } = Lab.ui;
 
+  const registry = new Map();
   function openTerminal(host, mode) {
     host = host || Lab.dir.dcMachine();
     mode = mode || 'cmd';
     if (!host.online) { alertBox(t('This computer is powered off.')); return; }
     if (!host.isDC && !host.loggedOn) { alertBox(t('Sign in to {name} first.', { name: host.name })); return; }
+    const key = host.id + ':' + mode;
     const shell = new Lab.Shell(host, [mode]);
     const label = () => (shell.mode === 'ps' ? t('Windows PowerShell') : t('Command Prompt'));
     const winTitle = () => (host.isDC ? t('Administrator: {app}', { app: label() }) : label() + ' - ' + host.name + ' (' + shell.user + ')');
@@ -89,7 +91,7 @@
         shell.banner().forEach(line);
         sync();
         const unsub = Lab.dir.on(() => { if (!host.online || (!host.isDC && !host.loggedOn)) Lab.wm.close(win.id); });
-        win.onClose = unsub;
+        win.onClose = () => { unsub(); registry.delete(key); };
 
         input.addEventListener('keydown', (e) => {
           if (busy) { e.preventDefault(); return; }
@@ -121,9 +123,20 @@
         });
         root.addEventListener('mouseup', () => { if (!window.getSelection().toString()) input.focus(); });
         inputEl = input;
+        registry.set(key, { id: win.id, input });
         setTimeout(() => input.focus(), 0);
       },
     });
   }
   Lab.apps.terminal = openTerminal;
+  /* Opens (or reuses) a terminal and puts a command on its line without running it. */
+  Lab.apps.sendToTerminal = function (host, mode, text) {
+    const key = host.id + ':' + mode;
+    if (!registry.has(key)) openTerminal(host, mode);
+    const r = registry.get(key);
+    if (!r) return;
+    Lab.wm.focus(r.id);
+    r.input.value = text;
+    setTimeout(() => r.input.focus(), 0);
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

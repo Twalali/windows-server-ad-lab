@@ -14,6 +14,8 @@ Version 1.5. Licensed under the MIT license.
 | --- | --- |
 | ![Event Viewer](docs/images/event-viewer.png) | ![Lab Network](docs/images/lab-network.png) |
 
+![Lab Guide](docs/images/lab-guide.png)
+
 ## Live demo
 After you publish the repository with GitHub Pages (Settings > Pages > Deploy from a branch >
 `main` / root), the lab runs at `https://YOUR-USERNAME.github.io/YOUR-REPOSITORY/`.
@@ -38,6 +40,12 @@ works until you close the tab. Start menu > Reset lab restores the original data
 - Deleted Objects (AD Recycle Bin, off by default like the real thing)
 - Default Domain Policy (password and lockout rules)
 - Command Prompt and Windows PowerShell, on the DC or on any PC you sign in to
+
+## Lab Guide: exercises with solutions
+Open **Lab Guide** on the desktop. It has 14 exercises from beginner to advanced. For each one you can
+show hints one at a time, show the full step-by-step solution (where to click, and the PowerShell command),
+copy a command or send it to the PowerShell window, and press **Check my work** to have the lab verify
+the result. Progress is saved in the browser.
 
 ## Signing in to a PC (Lab Network)
 Click a PC, then Sign in. Use `CORP\username` and the user's password (sample users use
@@ -76,7 +84,7 @@ dir, cd, mkdir, type, del, rmdir, copy, and `>` / `>>` to write output to a file
 On a workstation the AD cmdlets and ds* tools are not installed (like a real PC without RSAT),
 and only an administrator can read the Security log.
 
-## Practice exercises
+## Practice exercises (the same ones are in the Lab Guide, with solutions)
 1. Create the OU `Interns` and a user `Jean Test` inside it with a strong password, enabled.
 2. Create the global security group `Interns-Team` and add Jean to it.
 3. Move PC-006 to PC-015 into the `Workstations` OU with PowerShell.
@@ -106,5 +114,5 @@ and call `Lab.i18n.setLang('fr')` before `js/app.js` runs.
 ## Files
 `index.html` entry point, `css/` styles, `lang/` text, `js/directory.js` domain engine,
 `js/vfs.js` files and CSV, `js/terminal.js` CMD and PowerShell engine, `js/ui-*.js` windows,
-`tests/` (engine tests: `node tests/engine.test.js`, `engine2`, `engine3`; screen test:
+`js/guide.js` exercises, hints, solutions and checks, `tests/` (engine tests: `node tests/engine.test.js`, `engine2`, `engine3`, `guide`; screen test:
 `python3 tests/ui-audit.py`, needs Playwright).

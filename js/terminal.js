@@ -150,6 +150,7 @@
         continue;
       }
       if (c === ')') { i++; continue; }
+      if (c === ',') { toks.push({ t: 'comma' }); i++; continue; }
       if (c === '!') { toks.push({ t: 'not' }); i++; continue; }
       if (c === '-' && /[A-Za-z]/.test(src[i + 1] || '')) {
         const m = /^-([A-Za-z]+)/.exec(src.slice(i));
@@ -218,7 +219,13 @@
     }
     function unary() {
       if (peek() && peek().t === 'not') { p++; return !truthy(unary()); }
-      return primary();
+      let v = primary();
+      if (peek() && peek().t === 'comma') {
+        const arr = [v];
+        while (peek() && peek().t === 'comma') { p++; arr.push(primary()); }
+        v = arr;
+      }
+      return v;
     }
     function comparison() {
       let left = unary();

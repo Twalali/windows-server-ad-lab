@@ -50,6 +50,7 @@
                 h('p', null, t('This lab simulates one domain controller ({dc}) and {n} workstations in the domain {dom}. Everything you change is saved in this browser.', { dc: D.dcName, n: d.machines.filter((m) => !m.isDC).length, dom: D.name })),
                 h('div', { class: 'quick' },
                   h('button', { class: 'btn primary', onclick: () => Lab.apps.aduc() }, t('Open Active Directory Users and Computers')),
+                  h('button', { class: 'btn', onclick: () => Lab.apps.guide() }, t('Open Lab Guide')),
                   h('button', { class: 'btn', onclick: () => Lab.apps.terminal(dc(), 'ps') }, t('Open PowerShell')),
                   h('button', { class: 'btn', onclick: () => Lab.apps.network() }, t('Open Lab Network')))),
               h('div', null, h('h2', null, t('Domain at a glance')), h('div', { class: 'stats' },

@@ -8,6 +8,7 @@
   const dc = () => Lab.dir.dcMachine();
   const APPS = [
     { id: 'sm', label: () => t('Server Manager'), icon: 'server', desk: true, run: () => Lab.apps.servermanager() },
+    { id: 'guide', label: () => t('Lab Guide'), icon: 'guide', desk: true, run: () => Lab.apps.guide() },
     { id: 'aduc', label: () => t('Active Directory Users and Computers'), short: () => t('AD Users and Computers'), icon: 'domain', desk: true, run: () => Lab.apps.aduc() },
     { id: 'cmd', label: () => t('Command Prompt'), icon: 'cmd', desk: true, run: () => Lab.apps.terminal(dc(), 'cmd') },
     { id: 'ps', label: () => t('Windows PowerShell'), icon: 'ps', desk: true, run: () => Lab.apps.terminal(dc(), 'ps') },

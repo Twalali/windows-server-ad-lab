@@ -55,6 +55,7 @@
     bin: svg('<path d="M3.5 4.5h9l-.8 9.5H4.3z" fill="#8a96a5"/><rect x="2.5" y="3" width="11" height="1.6" fill="#5b6470"/><rect x="6.2" y="1.6" width="3.6" height="1.6" fill="#5b6470"/><path d="M6.4 6.5v5M9.6 6.5v5" stroke="#fff" stroke-width="1"/>'),
     policy: svg('<path d="M8 1.5l5.5 2v4.2c0 3.3-2.3 5.7-5.5 7-3.2-1.3-5.5-3.7-5.5-7V3.5z" fill="#1f78d1"/><path d="M5.4 8.2l1.9 1.9 3.4-3.6" fill="none" stroke="#fff" stroke-width="1.6"/>'),
     lock: svg('<rect x="3" y="7" width="10" height="7.5" rx="1" fill="#5b6470"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#5b6470" stroke-width="1.6"/><circle cx="8" cy="10.6" r="1.1" fill="#fff"/>'),
+    guide: svg('<path d="M2 3.2c2.4-.8 4.6-.6 6 .8 1.4-1.4 3.6-1.6 6-.8v9.4c-2.4-.8-4.6-.6-6 .8-1.4-1.4-3.6-1.6-6-.8z" fill="#1f78d1"/><path d="M8 4v9.4" stroke="#fff" stroke-width="1.1"/><path d="M3.6 5.4c1.2-.2 2.3 0 3.1.5M3.6 7.6c1.2-.2 2.3 0 3.1.5M9.3 5.9c.8-.5 1.9-.7 3.1-.5M9.3 8.1c.8-.5 1.9-.7 3.1-.5" stroke="#fff" stroke-width=".8" fill="none"/>'),
     reset: svg('<path d="M3 8a5 5 0 1 0 1.6-3.7" fill="none" stroke="#c42b1c" stroke-width="1.6"/><path d="M2.5 1.8v3.6H6" fill="none" stroke="#c42b1c" stroke-width="1.6"/>'),
   };
 

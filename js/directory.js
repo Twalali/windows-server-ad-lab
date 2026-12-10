@@ -328,6 +328,11 @@
       } else {
         if (!admin) {
           const used = this.data.computers.filter((c) => c.createdBy === u.sam).length;
+          if (used >= 10) {
+            this.data.flags = this.data.flags || {};
+            this.data.flags.quotaHit = true;
+            this.save();
+          }
           if (used >= 10)
             throw new DirError('The directory service has exceeded the machine account quota (10). Your account is not allowed to add more workstations to the domain.', 'Quota');
           if (o.ou && lc(o.ou) !== lc(DN_COMP)) throw new DirError('Access is denied', 'Access');

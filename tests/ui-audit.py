@@ -204,6 +204,24 @@ with sync_playwright() as p:
     with pg.expect_download() as dl: btn('Download')
     ok('Download file', dl.value.suggested_filename=='staff.csv')
 
+
+    # ---------- Lab Guide ----------
+    ev("Lab.wm.closeAll()"); pg.click('.dicon:has-text("Lab Guide")'); pg.wait_for_timeout(150)
+    ok('Lab Guide lists 14 exercises', pg.locator('.g-item').count()==14)
+    pg.click(".g-item:has-text('Find who locked Yvette')"); pg.click(".g-actions .btn:has-text('Show a hint')"); pg.wait_for_timeout(50)
+    ok('hint revealed', pg.locator('.g-hints li').count()==1)
+    pg.click(".g-actions .btn:has-text('Check my work')"); ok('check fails before work is done', pg.locator('.g-main .note:not(.good)').count()>=1 and not ev("!!(Lab.dir.data.guide&&Lab.dir.data.guide.done&&Lab.dir.data.guide.done.ex4)"))
+    pg.click(".g-actions .btn:has-text('Show solution')"); pg.wait_for_timeout(50)
+    ok('solution steps shown', pg.locator('.g-steps li').count()>=3)
+    pg.locator(".g-code-acts .btn:text-is('Send to PowerShell')").first.click(); pg.wait_for_timeout(200)
+    ok('Send to PowerShell fills the terminal line', 'Search-ADAccount' in pg.locator('.term-row input').first.input_value())
+    pg.keyboard.press('Enter'); pg.wait_for_timeout(100)
+    ok('sent command runs when Enter is pressed', 'ykamikazi' in pg.locator('.term').inner_text())
+    ev("Lab.wm.focus('guide')")
+    ev("Lab.dir.update(Lab.dir.resolve('ykamikazi'),{locked:false})")
+    pg.fill(".g-quiz input", "pc-021"); pg.click(".g-actions .btn:has-text('Check my work')"); pg.wait_for_timeout(60)
+    ok('check passes and exercise is marked done', pg.locator('.g-main .note.good').count()>=1 and ev("Lab.dir.data.guide.done.ex4===true") and pg.locator('.g-item .num.ok').count()==1)
+
     # persistence across reload
     ev("Lab.dir.createUser({name:'Keep Me',sam:'keepme',container:Lab.dir.DN_USERS})"); pg.reload(); pg.wait_for_timeout(300)
     ok('data persists after reload', ev("!!Lab.dir.resolve('keepme')"))
