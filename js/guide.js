@@ -279,6 +279,151 @@
         return bad('So far a normal user created ' + n + ' computer accounts. Keep going until the 11th is refused.');
       },
     },
+    {
+      id: 'ex15', level: 'Intermediate', topic: 'Remote Desktop', title: 'Enable RDP on PC-001',
+      goal: 'Turn on Remote Desktop on PC-001 so that it accepts connections. Two things must be true: the feature is on, and the firewall lets port 3389 in.',
+      hints: ['Only an administrator of the PC can change Remote Desktop. A normal user (mndayisaba) is signed in on PC-001, so sign out and sign in as CORP\\Administrator.', 'In the PC session window, open Remote Desktop settings.', 'In PowerShell the feature is the registry value fDenyTSConnections (0 means allowed), and the firewall rules are in the group "Remote Desktop".'],
+      steps: [
+        { t: 'Sign in as an administrator.', ui: 'Lab Network > PC-001 > Sign out > Sign in... > CORP\\Administrator / P@ssw0rd!2026' },
+        { t: 'GUI way: turn the setting on. Windows also opens the firewall rules for you.', ui: 'PC session > Remote Desktop settings... > tick "Allow remote connections to this computer" > OK' },
+        { t: 'PowerShell way, step 1: allow connections (registry).', code: 'Set-ItemProperty -Path "HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server" -Name fDenyTSConnections -Value 0', on: 'PC-001' },
+        { t: 'PowerShell way, step 2: open the firewall. The registry change alone does not do this.', code: 'Enable-NetFirewallRule -DisplayGroup "Remote Desktop"', on: 'PC-001' },
+        { t: 'Verify.', code: 'Get-ItemProperty -Path "HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server" -Name fDenyTSConnections', on: 'PC-001' },
+      ],
+      explain: 'Remote Desktop is off by default on every Windows PC. Enabling it in Settings does both jobs at once. When you do it by script you must open the firewall yourself, which is the most common reason a freshly enabled PC still cannot be reached.',
+      check: (d) => {
+        const m = d.machineByName('PC-001'), c = d.cfg(m);
+        if (!c.rdp.enabled) return bad('Remote Desktop is still off on PC-001.');
+        const rules = c.fw.rules.filter((r) => r.group === 'Remote Desktop');
+        if (!rules.some((r) => r.enabled && r.proto === 'TCP')) return bad('Remote Desktop is on, but the firewall still blocks port 3389. Enable the Remote Desktop firewall rules.');
+        return good('Remote Desktop is on and the firewall allows port 3389 on PC-001.');
+      },
+    },
+    {
+      id: 'ex16', level: 'Intermediate', topic: 'Remote Desktop', title: 'Add a domain user to Remote Desktop Users',
+      goal: 'Allow the domain user CORP\\lbukuru (Leonce Bukuru) to connect to PC-001 with Remote Desktop, without making him an administrator.',
+      hints: ['Administrators can always connect. Everyone else must be in the local group Remote Desktop Users of the target PC.', 'The group is local to PC-001, not a domain group.', 'Add-LocalGroupMember, or net localgroup with /add.'],
+      steps: [
+        { t: 'GUI way.', ui: 'PC-001 session > Remote Desktop settings... > Add... > select Leonce Bukuru > OK' },
+        { t: 'PowerShell way.', code: 'Add-LocalGroupMember -Group "Remote Desktop Users" -Member "CORP\\lbukuru"', on: 'PC-001' },
+        { t: 'Check who is in the group.', code: 'Get-LocalGroupMember -Group "Remote Desktop Users"', on: 'PC-001' },
+        { t: 'CMD way (not needed if you already added him).', code: 'net localgroup "Remote Desktop Users" CORP\\lbukuru /add', on: 'PC-001' },
+      ],
+      explain: 'Authentication proves who you are, authorization decides what you may do. A correct password is not enough: without membership in Remote Desktop Users (or Administrators) the connection is refused with "not authorized for remote login".',
+      check: (d) => {
+        const m = d.machineByName('PC-001'), u = d.resolve('lbukuru', ['user']);
+        return d.expandIds(d.cfg(m).groups['Remote Desktop Users']).has(u.id) ? good('lbukuru may now connect to PC-001 with Remote Desktop.') : bad('lbukuru is not in Remote Desktop Users on PC-001 yet.');
+      },
+    },
+    {
+      id: 'ex17', level: 'Intermediate', topic: 'Remote Desktop', title: 'Connect to PC-001 using a domain account',
+      goal: 'From PC-002, connect to PC-001 with Remote Desktop as CORP\\lbukuru.',
+      quiz: [{ label: 'Which logon type does Windows record for a Remote Desktop sign-in?', answer: '10' }],
+      hints: ['Leonce Bukuru is already signed in on PC-002 in Lab Network. Open his session there.', 'Use the Remote Desktop Connection button, or the command mstsc /v:PC-001.', 'Windows asks you to continue if another user is signed in on PC-001: a PC allows only one user at a time.'],
+      steps: [
+        { t: 'First test that the port answers.', code: 'Test-NetConnection -ComputerName PC-001 -Port 3389', on: 'PC-002' },
+        { t: 'Open the connection. Enter the password Welcome@2026 when asked. If a user is signed in on PC-001, confirm that their session will be disconnected.', ui: 'Lab Network > PC-002 > Open session > Remote Desktop Connection > Computer PC-001 > Connect > CORP\\lbukuru' },
+        { t: 'Command line version.', code: 'mstsc /v:PC-001', on: 'PC-002' },
+        { t: 'Read the sign-in event on PC-001. Look at "Logon Type" and "Source Network Address".', ui: 'Event Viewer > computer PC-001 > Event ID 4624', code: 'Get-WinEvent -ComputerName PC-001 -FilterHashtable @{LogName="Security";Id=4624} | Select-Object -First 1 | Select-Object -ExpandProperty Message', on: 'DC01' },
+      ],
+      explain: 'Logon type 2 is a person at the keyboard, 3 is a network sign-in (like a file share), and 10 is RemoteInteractive: a Remote Desktop session. Seeing type 10 from an unexpected address is a classic investigation lead.',
+      check: (d, ans) => {
+        const ok = d.data.events.some((e) => e.id === 4624 && e.computer === 'PC-001' && lc(e.target) === 'lbukuru' && e.type === 10);
+        if (!ok) return bad('No Remote Desktop sign-in by lbukuru was recorded on PC-001 yet. Connect from PC-002.');
+        if (String((ans && ans[0]) || '').trim() !== '10') return bad('You connected. Now answer: which logon type does a Remote Desktop sign-in use? (Look at event 4624.)');
+        return good('lbukuru connected to PC-001 and the logon type is 10.');
+      },
+    },
+    {
+      id: 'ex18', level: 'Advanced', topic: 'Remote Desktop', title: 'Disable RDP and investigate the connection failure',
+      goal: 'Turn Remote Desktop off on PC-001, try to connect from PC-002, and find out exactly why it fails.',
+      quiz: [{ label: 'Name of the registry value that controls Remote Desktop', answer: 'fDenyTSConnections' }, { label: 'Which value (0 or 1) blocks connections?', answer: '1' }],
+      hints: ['The error message lists three possible reasons and does not say which one is true. You have to test.', 'Test-NetConnection with -Port 3389 tells you whether the port answers.', 'On PC-001 look at both the firewall rules and the registry value.'],
+      steps: [
+        { t: 'Turn it off on PC-001 (as the administrator).', ui: 'PC-001 session > Remote Desktop settings... > clear the first box > OK', code: 'Set-ItemProperty -Path "HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server" -Name fDenyTSConnections -Value 1', on: 'PC-001' },
+        { t: 'From PC-002 try to connect. You get "Remote Desktop can\'t connect to the remote computer".', ui: 'PC-002 session > Remote Desktop Connection > PC-001' },
+        { t: 'Step 1 of the investigation: is the port reachable? It is not.', code: 'Test-NetConnection -ComputerName PC-001 -Port 3389', on: 'PC-002' },
+        { t: 'Step 2, on PC-001: is the firewall the cause? Here the rules are open, so no.', code: 'Get-NetFirewallRule -DisplayGroup "Remote Desktop" | Select-Object DisplayName,Enabled', on: 'PC-001' },
+        { t: 'Step 3, on PC-001: is the feature off? Yes: the value is 1.', code: 'Get-ItemProperty -Path "HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server" -Name fDenyTSConnections', on: 'PC-001' },
+      ],
+      explain: 'Work from the outside in: name, network, firewall, then the service on the target. The three possible causes in the message (feature off, PC off, network) hide which one it is; tests do not.',
+      check: (d, ans) => {
+        const c = d.cfg(d.machineByName('PC-001')), f = d.data.flags || {};
+        if (c.rdp.enabled) return bad('Remote Desktop is still enabled on PC-001. Disable it first.');
+        if (!((f.rdpRefused || {})['PC-001'] || (f.rdpBlocked || {})['PC-001'])) return bad('Now try to connect (or run Test-NetConnection) from PC-002 so that you see the failure.');
+        const a = (ans || []).map((x) => String(x || '').trim());
+        if (lc(a[0]) !== 'fdenytsconnections') return bad('What is the name of the registry value? (Use Get-ItemProperty on PC-001.)');
+        if (a[1] !== '1') return bad('Which value blocks connections: 0 or 1?');
+        return good('Correct: fDenyTSConnections = 1 disables Remote Desktop.');
+      },
+    },
+    {
+      id: 'ex19', level: 'Advanced', topic: 'Firewall', title: 'Configure firewall rules for RDP',
+      goal: 'Turn Remote Desktop on using only the registry, see that connections still fail because of the firewall, then fix it with firewall rules.',
+      hints: ['The registry value allows the service, but port 3389 is still closed by the firewall.', 'Test-NetConnection fails even though the feature is on: that points to the firewall.', 'Enable the rule group, or use the Windows Defender Firewall window: Inbound Rules > Remote Desktop - User Mode (TCP-In) > Enable rule.'],
+      steps: [
+        { t: 'Make sure the Remote Desktop firewall rules are off (simulating a locked down PC).', code: 'Disable-NetFirewallRule -DisplayGroup "Remote Desktop"', on: 'PC-001' },
+        { t: 'Turn the feature on with the registry only.', code: 'Set-ItemProperty -Path "HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server" -Name fDenyTSConnections -Value 0', on: 'PC-001' },
+        { t: 'From PC-002 the port is still closed.', code: 'Test-NetConnection -ComputerName PC-001 -Port 3389', on: 'PC-002' },
+        { t: 'On PC-001 find the cause: the rules are disabled.', code: 'Get-NetFirewallRule -DisplayGroup "Remote Desktop" | Select-Object DisplayName,Enabled', on: 'PC-001' },
+        { t: 'Fix it. GUI: PC session > Windows Defender Firewall... > Inbound Rules > select the TCP-In rule > Enable rule.', code: 'Enable-NetFirewallRule -DisplayGroup "Remote Desktop"', on: 'PC-001' },
+        { t: 'CMD (netsh) version of the same fix.', code: 'netsh advfirewall firewall set rule group="remote desktop" new enable=yes', on: 'PC-001' },
+        { t: 'Optional: add a narrower rule that only allows the Domain profile.', code: 'New-NetFirewallRule -DisplayName "RDP from the domain only" -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow -Profile Domain', on: 'PC-001' },
+        { t: 'Verify from PC-002.', code: 'Test-NetConnection -ComputerName PC-001 -Port 3389', on: 'PC-002' },
+      ],
+      explain: 'Windows Defender Firewall blocks all inbound connections that no enabled rule allows. A block rule always wins over an allow rule. Rules can apply to the Domain, Private or Public profile, so a PC that loses contact with the domain controller may switch profile and lose access.',
+      check: (d) => {
+        const c = d.cfg(d.machineByName('PC-001')), f = d.data.flags || {};
+        if (!c.rdp.enabled) return bad('Turn Remote Desktop on (registry value fDenyTSConnections = 0).');
+        if (!((f.rdpBlocked || {})['PC-001'])) return bad('First close the firewall rules, then connect (or Test-NetConnection) from PC-002 so that you see the firewall block RDP.');
+        if (!d.fwAllows(d.machineByName('PC-001'), 'TCP', 3389)) return bad('The firewall still blocks port 3389. Enable the Remote Desktop rules.');
+        return good('You saw the firewall block RDP, and fixed it with a firewall rule.');
+      },
+    },
+    {
+      id: 'ex20', level: 'Advanced', topic: 'Auditing', title: 'Investigate failed login attempts',
+      goal: 'Someone tries to connect to PC-001 with a wrong password. Generate three failed attempts from PC-032, then find out from the logs where they came from.',
+      quiz: [{ label: 'Which PC did the failed attempts come from?', answer: 'PC-032' }, { label: 'Which logon type was recorded (RDP with Network Level Authentication)?', answer: '3' }],
+      hints: ['Failed sign-ins are event 4625 on the target PC. The domain controller also logs 4776. Failed attempts count toward the lockout threshold.', 'In Event Viewer choose PC-001 in the Computer list and filter on 4625.', 'Read "Workstation Name", "Source Network Address" and "Logon Type" in the event.'],
+      steps: [
+        { t: 'Generate the failures: sign in on PC-032 as CORP\\mndayisaba (Welcome@2026), open Remote Desktop Connection, connect to PC-001 as CORP\\lbukuru with a WRONG password, three times.', ui: 'Lab Network > PC-032 > Sign in... > Open session > Remote Desktop Connection' },
+        { t: 'On the DC, read the failed sign-ins recorded on PC-001.', ui: 'Event Viewer > computer PC-001 > Event ID 4625', code: 'Get-WinEvent -ComputerName PC-001 -FilterHashtable @{LogName="Security";Id=4625} | Select-Object -First 3 | Select-Object -ExpandProperty Message', on: 'DC01' },
+        { t: 'The domain controller saw the same attempts as event 4776.', code: 'Get-WinEvent -FilterHashtable @{LogName="Security";Id=4776} | Select-Object -First 3 | Select-Object -ExpandProperty Message', on: 'DC01' },
+        { t: 'If the policy from exercise 10 (3 attempts) is still active, the third wrong password locked lbukuru out. Unlock him so he can connect again later.', code: 'Unlock-ADAccount lbukuru', on: 'DC01' },
+        { t: 'Count how many failures came from each source.', code: 'Get-WinEvent -ComputerName PC-001 -FilterHashtable @{LogName="Security";Id=4625} | Select-Object -ExpandProperty Message | Measure-Object', on: 'DC01' },
+      ],
+      explain: 'With Network Level Authentication the password is checked before a session exists, so the failure is logon type 3, not 10. Many failures from one source in a short time is a password guessing attack: block the source, keep the lockout policy on, and never expose port 3389 to the internet.',
+      check: (d, ans) => {
+        const n = d.data.events.filter((e) => e.id === 4625 && e.computer === 'PC-001' && e.caller === 'PC-032').length;
+        if (n < 3) return bad('Only ' + n + ' failed attempts from PC-032 are recorded on PC-001. Make three failed Remote Desktop attempts from PC-032.');
+        const a = (ans || []).map((x) => String(x || '').trim());
+        if (lc(a[0]) !== 'pc-032') return bad('Which PC is the "Workstation Name" in the 4625 events?');
+        if (a[1] !== '3') return bad('Which "Logon Type" do the events show?');
+        return good('The failed attempts came from PC-032 with logon type 3.');
+      },
+    },
+    {
+      id: 'ex21', level: 'Advanced', topic: 'Remote Desktop', title: 'Disconnect and log off remote sessions',
+      goal: 'With lbukuru connected to PC-001, first disconnect his session, then log it off, using the GUI and the command line.',
+      hints: ['A disconnected session keeps running in the background. Logging off ends it and closes his programs.', 'Remote sessions is in the PC session window, or use query user.', 'tsdiscon ID disconnects and logoff ID signs off. ID comes from query user.'],
+      steps: [
+        { t: 'Connect again from PC-002 as CORP\\lbukuru (see exercise 17).', ui: 'PC-002 session > Remote Desktop Connection > PC-001' },
+        { t: 'On PC-001 (as administrator) list the sessions and note the ID of lbukuru.', code: 'query user', on: 'PC-001' },
+        { t: 'Disconnect his session. Replace ID with the number you saw. His status becomes Disc.', ui: 'PC-001 session > Remote sessions... > select lbukuru > Disconnect', on: 'PC-001' },
+        { t: 'Check, then log him off.', ui: 'Remote sessions... > Sign off', code: 'query user', on: 'PC-001' },
+        { t: 'Command line: tsdiscon ID, then logoff ID. From the domain controller add /server:PC-001.', ui: 'Command Prompt on PC-001: tsdiscon 2 then logoff 2 (use your own ID)' },
+        { t: 'Both actions are in the Security log (4779 disconnect, 4634 logoff).', code: 'Get-WinEvent -ComputerName PC-001 -FilterHashtable @{LogName="Security";Id=4779,4634} | Select-Object -First 4 | Format-Table -AutoSize', on: 'DC01' },
+      ],
+      explain: 'Disconnecting leaves the session and its programs running (and still counts as a session). Logging off ends it. On a PC that allows only one user, connecting remotely disconnects the person at the keyboard, so always warn people first.',
+      check: (d) => {
+        const ev = d.data.events.filter((e) => e.computer === 'PC-001');
+        const dis = ev.filter((e) => e.id === 4779 && /^RDP-Tcp#/.test(e.sessionName || ''));
+        if (!dis.length) return bad('No disconnected remote session recorded on PC-001 yet. Connect from PC-002, then disconnect the session.');
+        const last = dis[dis.length - 1];
+        if (!ev.some((e) => e.id === 4634 && e.type === 10 && e.n > last.n)) return bad('The session was disconnected. Now sign it off (logoff or Remote sessions > Sign off).');
+        return good('A remote session was disconnected and then signed off on PC-001.');
+      },
+    },
   ];
 
   Lab.guide = { exercises: EXERCISES, walk };

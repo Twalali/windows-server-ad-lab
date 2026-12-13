@@ -2,7 +2,7 @@
 
 A Windows Server and Active Directory simulator that runs entirely in your browser.
 No install, no internet, no fees. Works in Firefox and Chrome, including on low-RAM PCs.
-Version 1.5. Licensed under the MIT license.
+Version 1.6. Licensed under the MIT license.
 
 ![Server Manager](docs/images/server-manager.png)
 
@@ -15,6 +15,10 @@ Version 1.5. Licensed under the MIT license.
 | ![Event Viewer](docs/images/event-viewer.png) | ![Lab Network](docs/images/lab-network.png) |
 
 ![Lab Guide](docs/images/lab-guide.png)
+
+| Windows Defender Firewall | Remote Desktop settings | Remote sessions |
+| --- | --- | --- |
+| ![Firewall](docs/images/firewall.png) | ![Remote Desktop settings](docs/images/remote-desktop-settings.png) | ![Remote sessions](docs/images/remote-sessions.png) |
 
 ## Live demo
 After you publish the repository with GitHub Pages (Settings > Pages > Deploy from a branch >
@@ -42,10 +46,19 @@ works until you close the tab. Start menu > Reset lab restores the original data
 - Command Prompt and Windows PowerShell, on the DC or on any PC you sign in to
 
 ## Lab Guide: exercises with solutions
-Open **Lab Guide** on the desktop. It has 14 exercises from beginner to advanced. For each one you can
+Open **Lab Guide** on the desktop. It has 21 exercises from beginner to advanced. For each one you can
 show hints one at a time, show the full step-by-step solution (where to click, and the PowerShell command),
 copy a command or send it to the PowerShell window, and press **Check my work** to have the lab verify
 the result. Progress is saved in the browser.
+
+## Remote Desktop and Windows Defender Firewall
+Every PC (and the DC) has its own Remote Desktop settings, local groups and firewall.
+- **Remote Desktop is off by default.** Turn it on in PC session > Remote Desktop settings (this also opens the firewall rules), or by script with the registry value `fDenyTSConnections` plus the firewall rule group "Remote Desktop".
+- **Who may connect:** administrators of the PC, and members of the local group Remote Desktop Users (add domain users or groups).
+- **Connect** with Remote Desktop Connection (PC session window, or `mstsc /v:PC-001`). A PC allows one user at a time, so Windows asks before disconnecting the user at the keyboard. The domain controller allows two sessions.
+- **Sessions:** Remote sessions (or `query user`, `tsdiscon ID`, `logoff ID`) lists, disconnects and signs off sessions.
+- **Firewall:** Windows Defender Firewall window, `Get/Enable/Disable/New-NetFirewallRule`, `Get/Set-NetFirewallProfile`, and `netsh advfirewall`. Inbound traffic that matches no enabled rule is blocked, and a Block rule always wins.
+- **Diagnose** with `Test-NetConnection PC-001 -Port 3389`, `Get-ItemProperty` on the registry value, and the Security log (4624 type 10 for a Remote Desktop sign-in, 4625 for failures, 4779 and 4634 for disconnect and logoff).
 
 ## Signing in to a PC (Lab Network)
 Click a PC, then Sign in. Use `CORP\username` and the user's password (sample users use
@@ -107,12 +120,12 @@ copy `lang/en.js` to `lang/fr.js`, translate the values, change `'en'` to `'fr'`
 and call `Lab.i18n.setLang('fr')` before `js/app.js` runs.
 
 ## Roadmap
-- Phase 2: DHCP scopes and leases, DNS records, printers, SMB shares and permissions
-- Phase 3: Group Policy objects, scheduled tasks, troubleshooting scenarios
+- Next: Group Policy Management (GPOs, linking to OUs, applying to PCs), DNS and DHCP, File and Storage Services (shares, permissions), Backup and Recovery
+- Later: printers, scheduled tasks, troubleshooting scenarios
 - Phase 4: exercises with automatic checking, scores and interview challenges
 
 ## Files
 `index.html` entry point, `css/` styles, `lang/` text, `js/directory.js` domain engine,
 `js/vfs.js` files and CSV, `js/terminal.js` CMD and PowerShell engine, `js/ui-*.js` windows,
-`js/guide.js` exercises, hints, solutions and checks, `tests/` (engine tests: `node tests/engine.test.js`, `engine2`, `engine3`, `guide`; screen test:
+`js/guide.js` exercises, hints, solutions and checks, `tests/` (engine tests: `node tests/engine.test.js`, `engine2`, `engine3`, `engine4`, `guide`; screen test:
 `python3 tests/ui-audit.py`, needs Playwright).

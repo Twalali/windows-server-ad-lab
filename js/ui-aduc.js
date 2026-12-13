@@ -391,4 +391,5 @@
   }
 
   Lab.apps.aduc = open;
+  Lab.apps.pick = pick;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

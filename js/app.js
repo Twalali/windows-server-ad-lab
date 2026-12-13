@@ -15,6 +15,9 @@
     { id: 'evv', label: () => t('Event Viewer'), icon: 'log', desk: true, run: () => Lab.apps.eventviewer() },
     { id: 'net', label: () => t('Lab Network'), icon: 'network', desk: true, run: () => Lab.apps.network() },
     { id: 'lab', label: () => t('Lab Builder'), icon: 'builder', desk: true, run: () => Lab.apps.builder() },
+    { id: 'rdc', label: () => t('Remote Desktop Connection'), icon: 'rdp', run: () => Lab.apps.rdp(dc()) },
+    { id: 'rds', label: () => t('Remote Sessions'), icon: 'rdp', run: () => Lab.apps.sessions(dc()) },
+    { id: 'fw', label: () => t('Windows Defender Firewall'), icon: 'firewall', run: () => Lab.apps.firewall(dc()) },
     { id: 'bin', label: () => t('Deleted Objects'), icon: 'bin', run: () => Lab.apps.deleted() },
     { id: 'pol', label: () => t('Default Domain Policy'), icon: 'policy', run: () => Lab.apps.policy() },
   ];

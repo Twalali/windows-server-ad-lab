@@ -18,9 +18,16 @@ const guiOnly = {
   ex10: () => { const pc = d.machineByName('PC-024'); pc.loggedOn = null; for (let i = 0; i < 3; i++) d.signIn(pc, 'CORP\\ebigirimana', 'x'); },
   ex12: () => { const m = d.machineByName('PC-030'); m.loggedOn = null; d.signIn(m, 'CORP\\mndayisaba', 'Welcome@2026'); d.signIn(m, '.\\labadmin', 'Local#Admin1'); },
   ex11: () => { d.signIn(d.machineByName('NEW-PC1'), 'CORP\\mndayisaba', 'Welcome@2026'); },
+  ex17: () => { const r = d.rdpConnect(d.machineByName('PC-002'), 'PC-001', 'CORP\\lbukuru', 'Welcome@2026', { force: true }); if (!r.ok) throw new Error('ex17 rdp ' + r.message); },
+  ex21: () => { const r = d.rdpConnect(d.machineByName('PC-002'), 'PC-001', 'CORP\\lbukuru', 'Welcome@2026', { force: true }); const id = r.session.id; d.disconnectSession(d.machineByName('PC-001'), id); d.logoffSession(d.machineByName('PC-001'), id); },
   ex13: () => { d.setPassword(d.resolve('cndikumana'), 'Zebra#Pass77x', {}); },
 };
+const pre = {
+  ex20: () => { for (let i = 0; i < 3; i++) d.rdpConnect(d.machineByName('PC-032'), 'PC-001', 'CORP\\lbukuru', 'wrong' + i); },
+  ex15: () => { const m = d.machineByName('PC-001'); m.loggedOn = null; d.signIn(m, 'CORP\\Administrator', 'P@ssw0rd!2026'); },
+};
 Lab.guide.exercises.forEach((ex) => {
+  if (pre[ex.id]) pre[ex.id]();
   ex.steps.forEach((st, i) => {
     if (!st.code) return;
     const sh = shellFor(st.on, /^(nltest|net |dsquery)/i.test(st.code) ? 'cmd' : 'ps');

@@ -33,7 +33,7 @@
           const ou = ad ? dir.getContainer(ad.container) : null;
           const acct = !c.joined && !c.isDC ? t('None (workgroup)') : !ad ? t('Missing') : ad.enabled ? t('Enabled') : t('Disabled');
           right.append(h('h2', null, c.name),
-            h('div', { class: 'kv' }, [[t('Status'), c.online ? t('Online') : t('Offline')], [t('IPv4'), c.ip], [t('MAC'), c.mac], [t('System'), c.os], [t('Member of'), c.joined ? D.name : t('Workgroup')], [t('Signed in'), c.loggedOn || '-'], [t('Container'), ou ? ou.name : '-'], [t('Account'), acct]].map(([k, v]) => h('div', null, h('span', { class: 'k' }, k), h('span', null, v)))),
+            h('div', { class: 'kv' }, [[t('Status'), c.online ? t('Online') : t('Offline')], [t('IPv4'), c.ip], [t('MAC'), c.mac], [t('System'), c.os], [t('Member of'), c.joined ? D.name : t('Workgroup')], [t('Signed in'), c.loggedOn || '-'], [t('Container'), ou ? ou.name : '-'], [t('Account'), acct], [t('Remote Desktop'), dir.cfg(c).rdp.enabled ? t('Enabled') : t('Disabled')]].map(([k, v]) => h('div', null, h('span', { class: 'k' }, k), h('span', null, v)))),
             h('div', { class: 'acts' },
               c.isDC ? null : c.loggedOn
                 ? h('button', { class: 'btn primary', onclick: () => Lab.apps.session(c) }, t('Open session'))

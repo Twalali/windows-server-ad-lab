@@ -96,7 +96,33 @@
     5138: ['A directory service object was undeleted.', 'Directory Service Changes'],
     4739: ['Domain Policy was changed.', 'Authentication Policy Change'],
     1102: ['The audit log was cleared.', 'Log clear'],
+    4634: ['An account was logged off.', 'Logoff'],
+    4778: ['A session was reconnected to a Window Station.', 'Other Logon/Logoff Events'],
+    4779: ['A session was disconnected from a Window Station.', 'Other Logon/Logoff Events'],
   };
+
+  /* ---------- default Windows Defender Firewall rules ---------- */
+  const R = (name, group, proto, port, on) => ({ name, group, enabled: !!on, dir: 'Inbound', action: 'Allow', proto, port, profile: 'Any' });
+  function defaultFw(isDC) {
+    const rules = [
+      R('Remote Desktop - User Mode (TCP-In)', 'Remote Desktop', 'TCP', '3389', false),
+      R('Remote Desktop - User Mode (UDP-In)', 'Remote Desktop', 'UDP', '3389', false),
+      R('File and Printer Sharing (SMB-In)', 'File and Printer Sharing', 'TCP', '445', isDC),
+      R('File and Printer Sharing (Echo Request - ICMPv4-In)', 'File and Printer Sharing', 'ICMPv4', 'Any', true),
+      R('Windows Remote Management (HTTP-In)', 'Windows Remote Management', 'TCP', '5985', isDC),
+      R('Core Networking - Dynamic Host Configuration Protocol (DHCP-In)', 'Core Networking', 'UDP', '68', true),
+    ];
+    if (isDC) {
+      rules.push(R('DNS (TCP, Incoming)', 'DNS Service', 'TCP', '53', true), R('DNS (UDP, Incoming)', 'DNS Service', 'UDP', '53', true),
+        R('Kerberos Key Distribution Center (TCP-In)', 'Active Directory Domain Services', 'TCP', '88', true), R('Active Directory Domain Controller - LDAP (TCP-In)', 'Active Directory Domain Services', 'TCP', '389', true));
+    }
+    return { profiles: { Domain: true, Private: true, Public: true }, rules };
+  }
+  const portMatch = (spec, p) => String(spec) === 'Any' || String(spec).split(',').some((x) => {
+    x = x.trim();
+    if (x.includes('-')) { const [a, b] = x.split('-').map(Number); return p >= a && p <= b; }
+    return Number(x) === p;
+  });
 
   const dir = {
     domain: D,
@@ -303,7 +329,7 @@
     setPower(m, on) {
       if (m.isDC && !on) throw new DirError('The domain controller must stay on in this lab.', 'Access');
       m.online = !!on;
-      if (!on && !m.isDC) m.loggedOn = null;
+      if (!on && !m.isDC) { m.loggedOn = null; if (m.cfg) { m.cfg.sessions = []; m.cfg.consoleDisc = false; } }
       this.changed();
     },
 
@@ -567,12 +593,14 @@
     /* Core credential check shared by sign-in and domain join. Applies lockout rules and writes events. */
     _attempt(rawUser, pwd, m, opts) {
       opts = opts || {};
-      const type = opts.domainAuth ? 3 : 2;
+      const type = opts.type || (opts.domainAuth ? 3 : 2);
+      const caller = opts.caller || m.name;
+      const srcIp = opts.srcIp;
       const acct = this.parseAccount(rawUser);
       const dc = D.dcName;
       const fail = (code, message, sub, reason, u) => {
-        this.logOn(m.name, { id: 4625, level: 'Audit Failure', target: acct.sam, caller: m.name, type, status: { reason, code: sub.main || '0xC000006D', sub: sub.sub } });
-        if (u) this.logOn(dc, { id: 4776, level: 'Audit Failure', target: u.sam, caller: m.name, status: { code: sub.sub } });
+        this.logOn(m.name, { id: 4625, level: 'Audit Failure', target: acct.sam, caller, srcIp, type, status: { reason, code: sub.main || '0xC000006D', sub: sub.sub } });
+        if (u) this.logOn(dc, { id: 4776, level: 'Audit Failure', target: u.sam, caller, status: { code: sub.sub } });
         return { ok: false, code, message };
       };
       if (!m.online) return { ok: false, code: 'offline', message: 'This computer is powered off.' };
@@ -601,7 +629,7 @@
           u.locked = true;
           u.lockoutTime = nowIso();
           u.badPwdCount = 0;
-          this.logOn(dc, { id: 4740, target: u.sam, caller: m.name });
+          this.logOn(dc, { id: 4740, target: u.sam, caller });
         }
         this.changed();
         return res;
@@ -616,7 +644,7 @@
         u.lastLogon = nowIso();
         this.logOn(m.name, { id: 4624, target: u.sam, caller: m.name, type });
       }
-      this.logOn(dc, { id: 4768, target: u.sam, caller: m.name });
+      this.logOn(dc, { id: 4768, target: u.sam, caller });
       this.changed();
       return { ok: true, user: u, name: u.sam };
     },
@@ -629,7 +657,246 @@
     signOut(m) {
       if (m.isDC) return;
       m.loggedOn = null;
+      if (m.cfg) m.cfg.consoleDisc = false;
       this.changed();
+    },
+
+
+    /* ---------- per-machine settings: Remote Desktop, local groups, firewall ---------- */
+    cfg(m) {
+      if (!m.cfg) m.cfg = { rdp: { enabled: false, nla: true }, fw: defaultFw(!!m.isDC), groups: { 'Remote Desktop Users': [], Administrators: [] }, sessions: [], nextSession: 2, consoleDisc: false };
+      return m.cfg;
+    },
+    expandIds(ids) {
+      const out = new Set();
+      ids.forEach((id) => {
+        const o = this.byId(id);
+        if (!o) return;
+        out.add(o.id);
+        if (o.kind === 'group') this.membersOf(o, true).forEach((x) => out.add(x.id));
+      });
+      return out;
+    },
+    isLocalAdminOn(m, sam) {
+      if (!sam) return false;
+      if (lc(sam) === lc(D.localAdmin) && !m.isDC) return true;
+      if (m.isDC) return lc(sam) === 'administrator' || !!this.isAdminSam(sam);
+      const u = this.data.users.find((x) => lc(x.sam) === lc(sam));
+      if (!u || !m.joined) return false;
+      return this.isAdmin(u) || this.expandIds(this.cfg(m).groups.Administrators).has(u.id);
+    },
+    isAdminSam(sam) {
+      const u = this.data.users.find((x) => lc(x.sam) === lc(sam));
+      return u && this.isAdmin(u);
+    },
+    localGroupList(m, group) {
+      const key = ['Remote Desktop Users', 'Administrators'].find((g) => lc(g) === lc(group));
+      if (!key) throw new DirError("The group '" + group + "' was not found on " + m.name + '.', 'NotFound');
+      const out = [];
+      if (key === 'Administrators') {
+        out.push({ name: m.name + '\\Administrator', implicit: true });
+        if (!m.isDC) out.push({ name: m.name + '\\' + D.localAdmin, implicit: true });
+        if (m.joined || m.isDC) out.push({ name: D.netbios + '\\Domain Admins', implicit: true });
+      }
+      this.cfg(m).groups[key].forEach((id) => {
+        const o = this.byId(id);
+        if (o) out.push({ name: D.netbios + '\\' + (o.sam || o.name), id: o.id, kind: o.kind });
+      });
+      return { key, members: out };
+    },
+    addLocalMember(m, group, ident) {
+      const { key } = this.localGroupList(m, group);
+      if (!m.joined && !m.isDC) throw new DirError('The specified account name is not valid on a computer that is not joined to the domain.', 'Invalid');
+      const acct = this.parseAccount(ident);
+      const o = this.resolve(acct.sam, ['user', 'group']);
+      if (!o) throw new DirError("Principal '" + ident + "' was not found.", 'NotFound');
+      const ids = this.cfg(m).groups[key];
+      if (ids.includes(o.id)) throw new DirError('The specified account name is already a member of the group.', 'AlreadyMember');
+      ids.push(o.id);
+      this.log({ id: 4732, target: o.sam || o.name, group: key });
+      this.changed();
+    },
+    removeLocalMember(m, group, ident) {
+      const { key } = this.localGroupList(m, group);
+      const acct = this.parseAccount(ident);
+      const o = this.resolve(acct.sam, ['user', 'group']);
+      const ids = this.cfg(m).groups[key];
+      const i = o ? ids.indexOf(o.id) : -1;
+      if (i < 0) throw new DirError('The specified account name is not a member of the group.', 'NotMember');
+      ids.splice(i, 1);
+      this.log({ id: 4733, target: o.sam || o.name, group: key });
+      this.changed();
+    },
+    /* firewall */
+    fwProfile(m) {
+      return (m.joined || m.isDC) && this.dcMachine().online ? 'Domain' : 'Public';
+    },
+    fwAllows(m, proto, port) {
+      const f = this.cfg(m).fw;
+      const prof = this.fwProfile(m);
+      if (!f.profiles[prof]) return true;
+      const hits = f.rules.filter((r) => r.enabled && r.dir === 'Inbound' && (r.proto === 'Any' || r.proto === proto) && portMatch(r.port, port) && (r.profile === 'Any' || r.profile.split(',').includes(prof)));
+      if (hits.some((r) => r.action === 'Block')) return false;
+      return hits.some((r) => r.action === 'Allow');
+    },
+    fwSetRule(m, name, enabled) {
+      const r = this.cfg(m).fw.rules.find((x) => lc(x.name) === lc(name));
+      if (!r) throw new DirError("No MSFT_NetFirewallRule objects found with property 'DisplayName' equal to '" + name + "'.", 'NotFound');
+      r.enabled = !!enabled;
+      this.changed();
+    },
+    fwAddRule(m, r) {
+      const f = this.cfg(m).fw;
+      if (!r.name || !String(r.name).trim()) throw new DirError('The rule needs a name.', 'Invalid');
+      if (f.rules.some((x) => lc(x.name) === lc(r.name))) throw new DirError('Cannot create a file when that file already exists.', 'AlreadyExists');
+      if (r.port !== 'Any' && !/^\d{1,5}([-,]\d{1,5})*$/.test(String(r.port))) throw new DirError('The port must be a number, a list (80,443), a range (5000-5100) or Any.', 'Invalid');
+      f.rules.push({ name: r.name, group: r.group || '', enabled: r.enabled !== false, dir: 'Inbound', action: r.action || 'Allow', proto: r.proto || 'TCP', port: String(r.port || 'Any'), profile: r.profile || 'Any' });
+      this.changed();
+    },
+    fwRemoveRule(m, name) {
+      const f = this.cfg(m).fw;
+      const i = f.rules.findIndex((x) => lc(x.name) === lc(name));
+      if (i < 0) throw new DirError("No rule named '" + name + "' was found.", 'NotFound');
+      f.rules.splice(i, 1);
+      this.changed();
+    },
+    fwSetProfile(m, profile, on) {
+      const f = this.cfg(m).fw;
+      if (!(profile in f.profiles)) throw new DirError("The profile '" + profile + "' is not valid. Use Domain, Private or Public.", 'Invalid');
+      f.profiles[profile] = !!on;
+      this.changed();
+    },
+    /* Remote Desktop */
+    listening(m, port) {
+      if (port === 3389) return this.cfg(m).rdp.enabled;
+      if (port === 445 || port === 135 || port === 5985) return true;
+      if (port === 53 || port === 88 || port === 389) return !!m.isDC;
+      return false;
+    },
+    setRdp(m, enabled, nla, withFirewall) {
+      const c = this.cfg(m);
+      c.rdp.enabled = !!enabled;
+      if (nla !== undefined) c.rdp.nla = !!nla;
+      if (withFirewall) c.fw.rules.filter((r) => r.group === 'Remote Desktop').forEach((r) => (r.enabled = !!enabled));
+      this.changed();
+    },
+    rdpAuthorized(m, acct) {
+      if (acct.local) return lc(acct.sam) === lc(D.localAdmin);
+      const u = this.data.users.find((x) => lc(x.sam) === lc(acct.sam));
+      if (!u) return false;
+      if (this.isLocalAdminOn(m, u.sam)) return true;
+      return this.expandIds(this.cfg(m).groups['Remote Desktop Users']).has(u.id);
+    },
+    sessionsOf(m) {
+      const c = this.cfg(m);
+      const out = [];
+      if (m.loggedOn) out.push({ id: 1, name: 'console', user: m.loggedOn, state: c.consoleDisc ? 'Disc' : 'Active', from: '', start: m.created, console: true });
+      return out.concat(c.sessions.map((s) => Object.assign({}, s)));
+    },
+    resolveTarget(from, name) {
+      const s = lc(String(name || '').trim());
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(s)) return this.data.machines.find((x) => x.ip === s) || null;
+      if (!(from.joined || from.isDC) && lc(from.name) !== s) return null;
+      return lc(from.name) === s.replace(/\.corp\.local$/, '') ? from : this.dnsLookup(s);
+    },
+    rdpWhy(t) {
+      if (!t.online) return 'offline';
+      if (!this.fwAllows(t, 'TCP', 3389)) return 'firewall';
+      if (!this.cfg(t).rdp.enabled) return 'rdp-off';
+      return null;
+    },
+    noteRdp(t, why) {
+      if (why !== 'firewall' && why !== 'rdp-off') return;
+      this.data.flags = this.data.flags || {};
+      const k = why === 'firewall' ? 'rdpBlocked' : 'rdpRefused';
+      (this.data.flags[k] = this.data.flags[k] || {})[t.name] = true;
+      this.save();
+    },
+    rdpConnect(from, targetName, rawUser, pwd, opts) {
+      opts = opts || {};
+      const cant = 'Remote Desktop can\'t connect to the remote computer for one of these reasons:\n1) Remote access to the server is not enabled\n2) The remote computer is turned off\n3) The remote computer is not available on the network\nMake sure the remote computer is turned on and connected to the network, and that remote access is enabled.';
+      const t = this.resolveTarget(from, targetName);
+      this.data.flags = this.data.flags || {};
+      if (t && t.id === from.id) return { ok: false, code: 'self', message: "Remote Desktop can't connect to the same computer that you are currently using. Specify the name of a different computer." };
+      if (!t) return { ok: false, code: 'noname', message: 'Remote Desktop can\'t find the computer "' + targetName + '". This might mean that "' + targetName + '" does not belong to the specified network. Verify the computer name and domain that you are trying to connect to.' };
+      const why = this.rdpWhy(t);
+      if (why) { this.noteRdp(t, why); return { ok: false, code: 'cantconnect', why, message: cant }; }
+      const c = this.cfg(t);
+      const acct = this.parseAccount(rawUser);
+      const callerInfo = { caller: from.name, srcIp: from.ip, type: c.rdp.nla ? 3 : 10 };
+      let user = null;
+      if (acct.local || !t.joined) {
+        if (!(lc(acct.sam) === lc(D.localAdmin) && pwd === D.localAdminPwd)) {
+          this.logOn(t.name, Object.assign({ id: 4625, level: 'Audit Failure', target: acct.sam, status: { reason: 'Unknown user name or bad password.', code: '0xC000006D', sub: '0xC000006A' } }, callerInfo));
+          this.changed();
+          return { ok: false, code: 'badcreds', message: 'The user name or password is incorrect.' };
+        }
+      } else {
+        const att = this._attempt(rawUser, pwd, t, Object.assign({ domainAuth: true }, callerInfo));
+        if (!att.ok) { this.changed(); return att; }
+        user = att.user;
+      }
+      const sam = user ? user.sam : D.localAdmin;
+      if (!this.rdpAuthorized(t, { sam, local: !user })) {
+        this.logOn(t.name, Object.assign({ id: 4625, level: 'Audit Failure', target: sam, status: { reason: 'The user has not been granted the requested logon type at this machine.', code: '0xC000015B', sub: '0xC000015B' } }, callerInfo, { type: 10 }));
+        this.changed();
+        return { ok: false, code: 'denied', message: 'The connection was denied because the user account is not authorized for remote login.' };
+      }
+      let s = c.sessions.find((x) => lc(x.user) === lc(sam));
+      const others = this.sessionsOf(t).filter((x) => x.state === 'Active' && lc(x.user) !== lc(sam));
+      if (t.isDC) {
+        if (!s && c.sessions.filter((x) => x.state === 'Active').length >= 2) return { ok: false, code: 'limit', message: 'The terminal server has exceeded the maximum number of allowed connections.' };
+      } else if (others.length) {
+        if (!opts.force) return { ok: false, code: 'confirm', who: others[0].user, message: others[0].user + ' is signed in to ' + t.name + '. If you continue, their session will be disconnected.' };
+        others.forEach((o) => this.disconnectSession(t, o.id, true));
+      }
+      if (s) {
+        s.state = 'Active';
+        s.from = from.name;
+        this.logOn(t.name, { id: 4778, target: sam, caller: from.name, srcIp: from.ip, sessionName: 'RDP-Tcp#' + s.id });
+      } else {
+        s = { id: c.nextSession++, name: 'rdp-tcp#' + (c.nextSession - 1), user: sam, state: 'Active', from: from.name, start: nowIso() };
+        c.sessions.push(s);
+        this.logOn(t.name, Object.assign({ id: 4624, target: sam }, callerInfo, { type: 10 }));
+      }
+      this.changed();
+      return { ok: true, session: s, target: t };
+    },
+    disconnectSession(m, id, quiet) {
+      const c = this.cfg(m);
+      if (id === 1 && m.loggedOn) {
+        if (c.consoleDisc) throw new DirError('The session is already disconnected.', 'Invalid');
+        c.consoleDisc = true;
+        this.logOn(m.name, { id: 4779, target: m.loggedOn, caller: 'Console', sessionName: 'Console', subject: this.actor });
+      } else {
+        const s = c.sessions.find((x) => x.id === id);
+        if (!s) throw new DirError('No session with ID ' + id + ' exists on ' + m.name + '.', 'NotFound');
+        if (s.state === 'Disc') throw new DirError('The session is already disconnected.', 'Invalid');
+        s.state = 'Disc';
+        this.logOn(m.name, { id: 4779, target: s.user, caller: s.from, sessionName: 'RDP-Tcp#' + s.id, subject: this.actor });
+      }
+      if (!quiet) this.changed();
+    },
+    logoffSession(m, id) {
+      const c = this.cfg(m);
+      if (id === 1 && m.loggedOn) {
+        if (m.isDC) throw new DirError('The Administrator console session of the domain controller cannot be signed off in this lab.', 'Access');
+        this.logOn(m.name, { id: 4634, target: m.loggedOn, type: 2 });
+        c.consoleDisc = false;
+        m.loggedOn = null;
+      } else {
+        const i = c.sessions.findIndex((x) => x.id === id);
+        if (i < 0) throw new DirError('No session with ID ' + id + ' exists on ' + m.name + '.', 'NotFound');
+        this.logOn(m.name, { id: 4634, target: c.sessions[i].user, type: 10 });
+        c.sessions.splice(i, 1);
+      }
+      this.changed();
+    },
+    restartMachine(m) {
+      const c = this.cfg(m);
+      c.sessions = [];
+      c.consoleDisc = false;
+      this.signOut(m);
     },
 
     /* ---------- event log ---------- */
@@ -669,10 +936,10 @@
       } else if ([4741, 4742, 4743].includes(e.id)) {
         lines.push(subj, '', (e.id === 4741 ? 'New Computer Account' : 'Target Computer') + ':', T('Account Name', tgt), T('Account Domain', D.netbios));
       } else if (e.id === 4624) {
-        lines.push('Logon Information:', T('Logon Type', e.type || 2), '', 'New Logon:', T('Account Name', tgt), T('Account Domain', D.netbios), '', 'Network Information:', T('Workstation Name', e.caller || e.computer));
+        lines.push('Logon Information:', T('Logon Type', e.type || 2), '', 'New Logon:', T('Account Name', tgt), T('Account Domain', D.netbios), '', 'Network Information:', T('Workstation Name', e.caller || e.computer), T('Source Network Address', e.srcIp || '-'));
       } else if (e.id === 4625) {
         const s = e.status || {};
-        lines.push('Logon Information:', T('Logon Type', e.type || 2), '', 'Account For Which Logon Failed:', T('Account Name', tgt), T('Account Domain', D.netbios), '', 'Failure Information:', T('Failure Reason', s.reason || 'Unknown user name or bad password.'), T('Status', s.code || '0xC000006D'), T('Sub Status', s.sub || '0xC000006A'), '', 'Network Information:', T('Workstation Name', e.caller || e.computer));
+        lines.push('Logon Information:', T('Logon Type', e.type || 2), '', 'Account For Which Logon Failed:', T('Account Name', tgt), T('Account Domain', D.netbios), '', 'Failure Information:', T('Failure Reason', s.reason || 'Unknown user name or bad password.'), T('Status', s.code || '0xC000006D'), T('Sub Status', s.sub || '0xC000006A'), '', 'Network Information:', T('Workstation Name', e.caller || e.computer), T('Source Network Address', e.srcIp || '-'));
       } else if (e.id === 4768) {
         const cm = this.machineByName(e.caller);
         lines.push('Account Information:', T('Account Name', tgt), T('Supplied Realm Name', D.netbios), '', 'Network Information:', T('Client Address', '::ffff:' + (cm ? cm.ip : '192.168.10.1')), '', 'Additional Information:', T('Result Code', '0x0'));
@@ -683,6 +950,10 @@
         lines.push(subj, '', 'Object:', T('DN', tgt), T('Class', e.cls || 'organizationalUnit'));
       } else if (e.id === 4739) {
         lines.push(subj, '', 'Domain:', T('Domain Name', D.netbios), '', 'Changed Attributes:', T('Password Policy', 'Updated'), T('Lockout Policy', 'Updated'));
+      } else if (e.id === 4778 || e.id === 4779) {
+        lines.push(subj.replace(e.subject, tgt), '', 'Session:', T('Session Name', e.sessionName || 'RDP-Tcp#?'), '', 'Additional Information:', T('Client Name', e.caller || '-'), T('Client Address', e.srcIp || '-'));
+      } else if (e.id === 4634) {
+        lines.push('Subject:', T('Account Name', tgt), T('Account Domain', D.netbios), '', 'Logon Type:\t\t\t' + (e.type || 10));
       } else if (e.id === 1102) {
         lines.push(subj);
       } else lines.push(subj);

@@ -1147,6 +1147,145 @@
     return [true];
   } });
 
+  /* ================= v3: Windows Defender Firewall, Remote Desktop, local groups ================= */
+  const needAdminPS = (c, what) => {
+    if (!c.shell.isLocalAdmin) throw new PSError('Access is denied. ' + (what || 'Run this as an administrator of this computer.'), 'PermissionDenied', 'UnauthorizedAccess', 'UnauthorizedAccessException');
+  };
+  const fwView = (r) => {
+    const v = { Name: r.name, DisplayName: r.name, DisplayGroup: r.group, Enabled: r.enabled, Direction: r.dir, Action: r.action, Profile: r.profile, Protocol: r.proto, LocalPort: r.port };
+    Object.defineProperty(v, '__cols', { value: ['DisplayName', 'Enabled', 'Direction', 'Action', 'Profile'] });
+    Object.defineProperty(v, '__type', { value: 'NetFirewallRule' });
+    return v;
+  };
+  const fwRulesOf = (c) => dir.cfg(c.shell.host).fw.rules;
+  const fwSelect = (c, a, input) => {
+    const rules = fwRulesOf(c);
+    let sel = [];
+    if (a.DisplayName) { const re = wildcard(a.DisplayName); sel = rules.filter((r) => re.test(r.name)); if (!sel.length) throw new PSError("No MSFT_NetFirewallRule objects found with property 'DisplayName' equal to '" + a.DisplayName + "'. Verify the value of the property and retry.", 'ObjectNotFound', 'CmdletizationQuery_NotFound_DisplayName', 'CimJobException'); }
+    else if (a.DisplayGroup) { const re = wildcard(a.DisplayGroup); sel = rules.filter((r) => re.test(r.group)); if (!sel.length) throw new PSError("No MSFT_NetFirewallRule objects found with property 'DisplayGroup' equal to '" + a.DisplayGroup + "'. Verify the value of the property and retry.", 'ObjectNotFound', 'CmdletizationQuery_NotFound_DisplayGroup', 'CimJobException'); }
+    else if (input.length) sel = input.map((i) => rules.find((r) => lc(r.name) === lc(getProp(i, 'DisplayName')))).filter(Boolean);
+    else sel = rules;
+    return sel;
+  };
+  const FWP = { DisplayName: { pos: 0, type: 'str' }, DisplayGroup: { type: 'str' }, Name: { type: 'str' } };
+  def('Get-NetFirewallRule', { syn: 'Retrieves firewall rules from the target computer.', params: Object.assign({}, FWP, { Enabled: { type: 'str' } }), run(a, c, i) {
+    let sel = fwSelect(c, a.Name && !a.DisplayName ? Object.assign({}, a, { DisplayName: a.Name }) : a, i);
+    if (a.Enabled) sel = sel.filter((r) => r.enabled === /^true$/i.test(a.Enabled));
+    return sel.map(fwView);
+  } });
+  def('Enable-NetFirewallRule', { syn: 'Enables a previously disabled firewall rule.', params: FWP, run(a, c, i) {
+    needAdminPS(c);
+    if (!a.DisplayName && !a.DisplayGroup && !a.Name && !i.length) throw new PSError('Cannot process command because of one or more missing mandatory parameters: DisplayName.', 'InvalidArgument', 'MissingMandatoryParameter', 'ParameterBindingException');
+    fwSelect(c, a.Name && !a.DisplayName ? Object.assign({}, a, { DisplayName: a.Name }) : a, i).forEach((r) => dir.fwSetRule(c.shell.host, r.name, true));
+    return [];
+  } });
+  def('Disable-NetFirewallRule', { syn: 'Disables a firewall rule.', params: FWP, run(a, c, i) {
+    needAdminPS(c);
+    if (!a.DisplayName && !a.DisplayGroup && !a.Name && !i.length) throw new PSError('Cannot process command because of one or more missing mandatory parameters: DisplayName.', 'InvalidArgument', 'MissingMandatoryParameter', 'ParameterBindingException');
+    fwSelect(c, a.Name && !a.DisplayName ? Object.assign({}, a, { DisplayName: a.Name }) : a, i).forEach((r) => dir.fwSetRule(c.shell.host, r.name, false));
+    return [];
+  } });
+  def('Remove-NetFirewallRule', { syn: 'Deletes one or more firewall rules.', params: FWP, run(a, c, i) {
+    needAdminPS(c);
+    fwSelect(c, a, i).forEach((r) => dir.fwRemoveRule(c.shell.host, r.name));
+    return [];
+  } });
+  def('New-NetFirewallRule', { syn: 'Creates a new inbound or outbound firewall rule.', params: { DisplayName: { pos: 0, type: 'str', mand: true }, Direction: { type: 'str' }, Protocol: { type: 'str' }, LocalPort: { type: 'str' }, Action: { type: 'str' }, Profile: { type: 'str' }, Enabled: { type: 'str' }, Group: { type: 'str' } }, run(a, c) {
+    needAdminPS(c);
+    if (a.Direction && lc(a.Direction) !== 'inbound') throw new PSError("Only inbound rules are supported in this lab.", 'InvalidArgument', 'UnsupportedDirection', 'CimException');
+    const proto = a.Protocol ? ({ tcp: 'TCP', udp: 'UDP', icmpv4: 'ICMPv4', any: 'Any' })[lc(a.Protocol)] : 'Any';
+    if (!proto) throw new PSError("The protocol '" + a.Protocol + "' is not supported. Use TCP, UDP, ICMPv4 or Any.", 'InvalidArgument', 'InvalidProtocol', 'CimException');
+    dir.fwAddRule(c.shell.host, { name: a.DisplayName, group: a.Group, proto, port: a.LocalPort || 'Any', action: lc(a.Action) === 'block' ? 'Block' : 'Allow', profile: a.Profile ? a.Profile.replace(/\s/g, '') : 'Any', enabled: a.Enabled ? /^true$/i.test(a.Enabled) : true });
+    return [];
+  } });
+  def('Get-NetFirewallProfile', { syn: 'Gets the firewall profile settings.', params: { Name: { pos: 0, type: 'list' } }, run(a, c) {
+    const f = dir.cfg(c.shell.host).fw.profiles;
+    return Object.keys(f).filter((k) => !a.Name || a.Name.some((n) => lc(n) === lc(k))).map((k) => ({ Name: k, Enabled: f[k] }));
+  } });
+  def('Set-NetFirewallProfile', { syn: 'Configures settings that apply to the per-profile configurations of the Windows Firewall.', params: { Profile: { pos: 0, type: 'list' }, Enabled: { type: 'str' } }, run(a, c) {
+    needAdminPS(c);
+    const on = /^true$/i.test(a.Enabled || '');
+    (a.Profile && a.Profile.length ? a.Profile : ['Domain', 'Private', 'Public']).forEach((p) => dir.fwSetProfile(c.shell.host, ['Domain', 'Private', 'Public'].find((x) => lc(x) === lc(p)) || p, on));
+    return [];
+  } });
+  def('Test-NetConnection', { syn: 'Displays diagnostic information for a connection.', params: { ComputerName: { pos: 0, type: 'str' }, Port: { type: 'int' }, InformationLevel: { type: 'str' } }, run(a, c) {
+    const sh = c.shell;
+    const name = a.ComputerName || 'internetbeacon.msedge.net';
+    const t = dir.resolveTarget(sh.host, name);
+    const quiet = lc(a.InformationLevel || '') === 'quiet';
+    if (!t) {
+      c.display.push({ text: "WARNING: Name resolution of " + name + " failed", cls: 'warn' });
+      if (quiet) return [false];
+      const v = { ComputerName: name, RemoteAddress: null, NameResolutionSucceeded: false };
+      if (a.Port) v.TcpTestSucceeded = false; else v.PingSucceeded = false;
+      Object.defineProperty(v, '__view', { value: 'list' });
+      return [v];
+    }
+    const v = { ComputerName: name, RemoteAddress: t.ip };
+    if (a.Port) v.RemotePort = a.Port;
+    v.InterfaceAlias = 'Ethernet0';
+    v.SourceAddress = sh.host.ip;
+    let okv;
+    if (a.Port) {
+      okv = t.online && dir.fwAllows(t, 'TCP', a.Port) && dir.listening(t, a.Port);
+      if (!okv && a.Port === 3389 && sh.host.id !== t.id) dir.noteRdp(t, dir.rdpWhy(t));
+      v.TcpTestSucceeded = okv;
+      if (!okv) c.display.push({ text: 'WARNING: TCP connect to (' + t.ip + ' : ' + a.Port + ') failed', cls: 'warn' });
+    } else {
+      okv = t.online && dir.fwAllows(t, 'ICMPv4', 0);
+      v.PingSucceeded = okv;
+      if (okv) v.PingReplyDetails = '1 ms';
+      else c.display.push({ text: 'WARNING: Ping to ' + t.ip + ' failed with status: TimedOut', cls: 'warn' });
+    }
+    if (quiet) return [okv];
+    Object.defineProperty(v, '__view', { value: 'list' });
+    return [v];
+  } });
+
+  /* registry (only the two Remote Desktop values are present in this lab) */
+  const regNorm = (p) => lc(String(p).replace(/\//g, '\\').replace(/^HKEY_LOCAL_MACHINE\\?/i, 'hklm:\\').replace(/^HKLM:?\\?/i, 'hklm:\\').replace(/\\+$/, ''));
+  const REGMAP = {
+    'hklm:\\system\\currentcontrolset\\control\\terminal server': { fDenyTSConnections: { get: (m) => (dir.cfg(m).rdp.enabled ? 0 : 1), set: (m, v) => dir.setRdp(m, !Number(v)) } },
+    'hklm:\\system\\currentcontrolset\\control\\terminal server\\winstations\\rdp-tcp': { UserAuthentication: { get: (m) => (dir.cfg(m).rdp.nla ? 1 : 0), set: (m, v) => dir.setRdp(m, dir.cfg(m).rdp.enabled, !!Number(v)) } },
+  };
+  const regProp = (path, name) => {
+    const key = REGMAP[regNorm(path)];
+    if (!key) throw new PSError("Cannot find path '" + path + "' because it does not exist.", 'ObjectNotFound', 'PathNotFound', 'ItemNotFoundException');
+    const k = Object.keys(key).find((x) => lc(x) === lc(name));
+    if (!k) throw new PSError('Property ' + name + ' does not exist at path ' + path + '.', 'InvalidArgument', 'GetItemPropertyDynamicParameters', 'PSArgumentException');
+    return { key, k };
+  };
+  def('Get-ItemProperty', { syn: 'Gets the properties of a specified item.', params: { Path: { pos: 0, type: 'str', mand: true }, Name: { pos: 1, type: 'str' } }, run(a, c) {
+    if (!a.Name) { regProp(a.Path, Object.keys(REGMAP[regNorm(a.Path)] || { x: 1 })[0]); }
+    const { key, k } = regProp(a.Path, a.Name);
+    const leaf = a.Path.split(/[\\/]/).filter(Boolean).pop();
+    const v = { [k]: key[k].get(c.shell.host), PSPath: 'Microsoft.PowerShell.Core\\Registry::' + a.Path.replace(/^HKLM:/i, 'HKEY_LOCAL_MACHINE'), PSChildName: leaf, PSProvider: 'Microsoft.PowerShell.Core\\Registry' };
+    Object.defineProperty(v, '__view', { value: 'list' });
+    return [v];
+  } });
+  def('Set-ItemProperty', { syn: 'Creates or changes the value of a property of an item.', params: { Path: { pos: 0, type: 'str', mand: true }, Name: { pos: 1, type: 'str', mand: true }, Value: { pos: 2, type: 'obj', mand: true } }, run(a, c) {
+    needAdminPS(c, 'Requested registry access is not allowed.');
+    const { key, k } = regProp(a.Path, a.Name);
+    key[k].set(c.shell.host, a.Value);
+    return [];
+  } });
+
+  /* local groups */
+  def('Get-LocalGroup', { syn: 'Gets the local security groups.', params: { Name: { pos: 0, type: 'str' } }, run: () => ['Administrators', 'Remote Desktop Users'].map((n) => ({ Name: n, Description: n === 'Administrators' ? 'Administrators have complete and unrestricted access to the computer/domain' : 'Members in this group are granted the right to logon remotely' })) });
+  def('Get-LocalGroupMember', { syn: 'Gets members from a local group.', params: { Group: { pos: 0, type: 'str', mand: true } }, run(a, c) {
+    return dir.localGroupList(c.shell.host, a.Group).members.map((m) => ({ ObjectClass: m.kind === 'group' ? 'Group' : 'User', Name: m.name, PrincipalSource: m.name.startsWith(D.netbios + '\\') ? 'ActiveDirectory' : 'Local' }));
+  } });
+  def('Add-LocalGroupMember', { syn: 'Adds members to a local group.', params: { Group: { pos: 0, type: 'str', mand: true }, Member: { pos: 1, type: 'list', mand: true } }, run(a, c) {
+    needAdminPS(c);
+    a.Member.forEach((m) => dir.addLocalMember(c.shell.host, a.Group, str(m)));
+    return [];
+  } });
+  def('Remove-LocalGroupMember', { syn: 'Removes members from a local group.', params: { Group: { pos: 0, type: 'str', mand: true }, Member: { pos: 1, type: 'list', mand: true } }, run(a, c) {
+    needAdminPS(c);
+    a.Member.forEach((m) => dir.removeLocalMember(c.shell.host, a.Group, str(m)));
+    return [];
+  } });
+
   /* ================= rendering ================= */
   function fmtVal(v) {
     if (v == null) return '';
@@ -1244,7 +1383,7 @@
   }
 
   /* ================= CMD native commands ================= */
-  const nativeNames = ['help', 'cls', 'echo', 'ver', 'hostname', 'whoami', 'ipconfig', 'ping', 'nslookup', 'net', 'dsquery', 'dsadd', 'dsrm', 'dsmod', 'systeminfo', 'gpupdate', 'cd', 'dir', 'mkdir', 'type', 'date', 'time', 'set', 'exit', 'powershell', 'cmd', 'chdir', 'md', 'del', 'erase', 'rmdir', 'rd', 'copy', 'netdom', 'nltest', 'shutdown'];
+  const nativeNames = ['help', 'cls', 'echo', 'ver', 'hostname', 'whoami', 'ipconfig', 'ping', 'nslookup', 'net', 'dsquery', 'dsadd', 'dsrm', 'dsmod', 'systeminfo', 'gpupdate', 'cd', 'dir', 'mkdir', 'type', 'date', 'time', 'set', 'exit', 'powershell', 'cmd', 'chdir', 'md', 'del', 'erase', 'rmdir', 'rd', 'copy', 'netdom', 'nltest', 'shutdown', 'query', 'quser', 'qwinsta', 'tsdiscon', 'logoff', 'mstsc', 'reg', 'netsh'];
   Lab.cmdNative = {};
   nativeNames.forEach((n) => (Lab.cmdNative[n] = true));
 
@@ -1272,10 +1411,10 @@
   const FS_DATE = '12/05/2026  09:00 AM';
 
   class Shell {
-    constructor(host, modes) {
+    constructor(host, modes, asUser) {
       this.host = host;
       this.stack = (modes && modes.length ? modes : ['cmd']).slice();
-      this.user = host.isDC ? 'Administrator' : host.loggedOn || D.localAdmin;
+      this.user = asUser || (host.isDC ? 'Administrator' : host.loggedOn || D.localAdmin);
       this.vars = {};
       this.history = [];
       this.signal = {};
@@ -1290,9 +1429,9 @@
       const u = dir.resolve(this.user, ['user']);
       return !!u && dir.isAdmin(u);
     }
-    get isLocalAdmin() { return this.host.isDC || this.isLocalAccount || this.isAdmin; }
+    get isLocalAdmin() { return this.host.isDC || dir.isLocalAdminOn(this.host, this.user); }
     restart() {
-      dir.signOut(this.host);
+      dir.restartMachine(this.host);
       this.signal.exit = true;
     }
     cwdStr() { return 'C:\\' + this.cwd.join('\\'); }
@@ -1379,7 +1518,7 @@
       } finally {
         dir.actor = savedActor;
       }
-      return { lines, clear: !!this.signal.clear, exit: !!this.signal.exit, slow: !!this.slow };
+      return { lines, clear: !!this.signal.clear, exit: !!this.signal.exit, slow: !!this.slow, app: this.signal.app || null };
     }
     fmtError(e, raw) {
       const first = tokenize(raw.trim())[0] || '';
@@ -1704,6 +1843,129 @@
       return ['dsmod succeeded:' + a[1]];
     },
   };
+  /* ---- v3 CMD: sessions, netsh, reg, mstsc ---- */
+  const hostOf = (sh, a) => {
+    const f = flagVal(a, 'server');
+    if (!f) return sh.host;
+    const m = dir.machineByName(f.replace(/^\\\\/, '').replace(/\.corp\.local$/i, ''));
+    return m;
+  };
+  const sessionRows = (sh, m, mode) => {
+    const rows = dir.sessionsOf(m);
+    const fmtT = (iso) => Lab.fmtDate(iso).replace(/:\d\d (AM|PM)/, ' $1');
+    if (mode === 'user') {
+      const out = [' USERNAME              SESSIONNAME        ID  STATE   IDLE TIME  LOGON TIME'];
+      rows.forEach((r) => out.push((lc(r.user) === lc(sh.user) && r.console === (m.id === sh.host.id) ? '>' : ' ') + r.user.padEnd(21) + (r.state === 'Disc' ? '' : r.name).padEnd(19) + String(r.id).padStart(2) + '  ' + r.state.padEnd(6) + '  ' + (r.state === 'Disc' ? '1:05' : 'none').padStart(9) + '  ' + fmtT(r.start)));
+      return out;
+    }
+    const out = [' SESSIONNAME       USERNAME                 ID  STATE   TYPE        DEVICE'];
+    out.push(' services                                    0  Disc');
+    rows.forEach((r) => out.push((' ' + r.name).padEnd(19) + r.user.padEnd(24) + String(r.id).padStart(2) + '  ' + r.state.padEnd(6)));
+    return out;
+  };
+  const kvArgs = (raw) => {
+    const o = {};
+    const re = /(\w+)=("[^"]*"|\S+)/g;
+    let m;
+    while ((m = re.exec(raw))) o[lc(m[1])] = m[2].replace(/^"|"$/g, '');
+    return o;
+  };
+  const ruleBlock = (r) => ['Rule Name:                            ' + r.name, '----------------------------------------------------------------------', 'Enabled:                              ' + (r.enabled ? 'Yes' : 'No'), 'Direction:                            In', 'Profiles:                             ' + (r.profile === 'Any' ? 'Domain,Private,Public' : r.profile), 'Grouping:                             ' + r.group, 'Action:                               ' + r.action, 'LocalPort:                            ' + r.port, 'Protocol:                             ' + r.proto, ''];
+  Object.assign(CMD, {
+    query(a) {
+      const sub = lc(a[0] || '');
+      if (sub !== 'user' && sub !== 'session') return ['The syntax of this command is: QUERY { PROCESS | SESSION | TERMSERVER | USER }'];
+      const m = hostOf(this, a);
+      if (!m || !m.online) return ['Error [53]:The network path was not found'];
+      if (m.id !== this.host.id && !this.isLocalAdmin) return ['Error [5]:Access is denied'];
+      const rows = sessionRows(this, m, sub === 'user' ? 'user' : 'session');
+      return rows.length > 1 || sub === 'session' ? rows : ['No User exists for *'];
+    },
+    quser(a) { return CMD.query.call(this, ['user'].concat(a)); },
+    qwinsta(a) { return CMD.query.call(this, ['session'].concat(a)); },
+    tsdiscon(a) {
+      const id = Number(a.find((x) => /^\d+$/.test(x)));
+      const m = hostOf(this, a);
+      if (!m || !m.online) return ['Error [53]:The network path was not found'];
+      if (!this.isLocalAdmin) return ['Error [5]:Access is denied'];
+      try { dir.disconnectSession(m, isNaN(id) ? 1 : id); } catch (e) { return ['Error [87]:' + e.message]; }
+      return [];
+    },
+    logoff(a) {
+      const idArg = a.find((x) => /^\d+$/.test(x));
+      const m = hostOf(this, a);
+      if (!m || !m.online) return ['Error [53]:The network path was not found'];
+      if (idArg === undefined && m.id === this.host.id) { this.restart(); return []; }
+      if (!this.isLocalAdmin) return ['Error [5]:Access is denied'];
+      try { dir.logoffSession(m, Number(idArg)); } catch (e) { return ['Error [87]:' + e.message]; }
+      return [];
+    },
+    mstsc(a) {
+      const v = flagVal(a, 'v');
+      this.signal.app = { name: 'rdp', arg: v || (a.find((x) => !x.startsWith('/')) || '') };
+      return [];
+    },
+    reg(a) {
+      const sub = lc(a[0] || '');
+      const path = a[1];
+      const vi = a.findIndex((x) => lc(x) === '/v');
+      const name = vi >= 0 ? a[vi + 1] : null;
+      if (!path || !name || (sub !== 'query' && sub !== 'add')) return ['The syntax of this command is:', '', 'REG QUERY keyname /v valuename', 'REG ADD keyname /v valuename /t REG_DWORD /d data /f'];
+      let found;
+      try { found = regProp(path.replace(/^HKLM/i, 'HKLM:'), name); } catch (e) { return ['ERROR: The system was unable to find the specified registry key or value.']; }
+      if (sub === 'query') return ['', 'HKEY_LOCAL_MACHINE\\' + path.replace(/^(HKLM|HKEY_LOCAL_MACHINE)\\?/i, ''), '    ' + found.k + '    REG_DWORD    0x' + Number(found.key[found.k].get(this.host)).toString(16), ''];
+      if (!this.isLocalAdmin) return ['ERROR: Access is denied.'];
+      const di = a.findIndex((x) => lc(x) === '/d');
+      found.key[found.k].set(this.host, di >= 0 ? a[di + 1] : 0);
+      return ['The operation completed successfully.'];
+    },
+    netsh(a, raw) {
+      const t = lc(raw.trim());
+      if (!/^advfirewall/.test(t)) return ['The following command was not found: ' + raw.trim() + '.'];
+      const f = dir.cfg(this.host).fw;
+      const kv = kvArgs(raw);
+      const names = { domainprofile: 'Domain', privateprofile: 'Private', publicprofile: 'Public' };
+      if (/^advfirewall\s+show\s+(allprofiles|\w+profile)/.test(t)) {
+        const which = /allprofiles/.test(t) ? Object.keys(f.profiles) : [names[t.match(/(\w+profile)/)[1]]];
+        const out = [];
+        which.forEach((p) => out.push(p + ' Profile Settings: ', '----------------------------------------------------------------------', 'State                                 ' + (f.profiles[p] ? 'ON' : 'OFF'), ''));
+        return out.concat(['Ok.', '']);
+      }
+      if (/^advfirewall\s+set\s+(allprofiles|\w+profile)\s+state\s+(on|off)/.test(t)) {
+        if (!this.isLocalAdmin) return ['The requested operation requires elevation (Run as administrator).'];
+        const m = t.match(/set\s+(allprofiles|\w+profile)\s+state\s+(on|off)/);
+        (m[1] === 'allprofiles' ? Object.keys(f.profiles) : [names[m[1]]]).forEach((p) => dir.fwSetProfile(this.host, p, m[2] === 'on'));
+        return ['Ok.', ''];
+      }
+      if (/^advfirewall\s+firewall\s+show\s+rule/.test(t)) {
+        const nm = kv.name || 'all';
+        const re = wildcard(nm === 'all' ? '*' : nm);
+        const rules = f.rules.filter((r) => re.test(r.name));
+        return rules.length ? rules.reduce((o, r) => o.concat(ruleBlock(r)), []).concat(['Ok.', '']) : ['No rules match the specified criteria.'];
+      }
+      if (/^advfirewall\s+firewall\s+add\s+rule/.test(t)) {
+        if (!this.isLocalAdmin) return ['The requested operation requires elevation (Run as administrator).'];
+        try { dir.fwAddRule(this.host, { name: kv.name, proto: kv.protocol ? kv.protocol.toUpperCase().replace('ICMPV4', 'ICMPv4') : 'Any', port: kv.localport || 'Any', action: lc(kv.action) === 'block' ? 'Block' : 'Allow', profile: kv.profile ? kv.profile.replace(/\s/g, '') : 'Any', enabled: lc(kv.enable || 'yes') !== 'no' }); } catch (e) { return [e.message]; }
+        return ['Ok.', ''];
+      }
+      if (/^advfirewall\s+firewall\s+set\s+rule/.test(t)) {
+        if (!this.isLocalAdmin) return ['The requested operation requires elevation (Run as administrator).'];
+        const en = lc(kv.enable || '') === 'yes';
+        const hit = f.rules.filter((r) => (kv.group ? lc(r.group) === lc(kv.group) : kv.name ? lc(r.name) === lc(kv.name) : false));
+        if (!hit.length) return ['No rules match the specified criteria.'];
+        hit.forEach((r) => dir.fwSetRule(this.host, r.name, en));
+        return ['Updated ' + hit.length + ' rule(s).', 'Ok.', ''];
+      }
+      if (/^advfirewall\s+firewall\s+delete\s+rule/.test(t)) {
+        if (!this.isLocalAdmin) return ['The requested operation requires elevation (Run as administrator).'];
+        const hit = f.rules.filter((r) => lc(r.name) === lc(kv.name || ''));
+        if (!hit.length) return ['No rules match the specified criteria.'];
+        hit.forEach((r) => dir.fwRemoveRule(this.host, r.name));
+        return ['Deleted ' + hit.length + ' rule(s).', 'Ok.', ''];
+      }
+      return ['The syntax supplied for this command is not valid. Check help for the correct syntax.'];
+    },
+  });
   CMD.erase = CMD.del;
   CMD.rd = CMD.rmdir;
   CMD.md = CMD.mkdir;
@@ -1830,10 +2092,22 @@
     }
   }
   function netLocalGroup(a) {
-    const g = lc(a.filter((x) => !x.startsWith('/'))[0] || '');
-    if (!g) return ['', 'Aliases for \\\\' + this.host.name, '', RULE, '*Administrators', '*Remote Desktop Users', '*Users', OK];
-    if (g === 'administrators') return ['Alias name     Administrators', 'Comment        Administrators have complete and unrestricted access to the computer/domain', '', 'Members', '', RULE, 'Administrator', this.host.joined || this.host.isDC ? 'Domain Admins' : D.localAdmin, this.host.isDC ? 'Enterprise Admins' : D.localAdmin, OK];
-    return ['The specified local group does not exist.', '', helpMsg(2220)];
+    const flags = a.filter((x) => x.startsWith('/')).map(lc);
+    const args = a.filter((x) => !x.startsWith('/'));
+    if (!args.length) return ['', 'Aliases for \\\\' + this.host.name, '', RULE, '*Administrators', '*Remote Desktop Users', '*Users', OK];
+    const gname = args[0];
+    let info;
+    try { info = dir.localGroupList(this.host, gname); } catch (e) { return ['The specified local group does not exist.', '', helpMsg(2220)]; }
+    const add = flags.includes('/add'), del = flags.includes('/delete');
+    if ((add || del) && args.length > 1) {
+      if (!this.isLocalAdmin) return ['System error 5 has occurred.', '', 'Access is denied.'];
+      try {
+        args.slice(1).forEach((m) => (add ? dir.addLocalMember(this.host, gname, m) : dir.removeLocalMember(this.host, gname, m)));
+      } catch (e) { return [e.message, '', helpMsg(add ? 1378 : 1377)]; }
+      return [OK];
+    }
+    const comment = info.key === 'Administrators' ? 'Administrators have complete and unrestricted access to the computer/domain' : 'Members in this group are granted the right to logon remotely';
+    return ['Alias name     ' + info.key, 'Comment        ' + comment, '', 'Members', '', RULE].concat(info.members.map((m) => m.name.replace(this.host.name + '\\', '')), [OK]);
   }
 
   Lab.Shell = Shell;

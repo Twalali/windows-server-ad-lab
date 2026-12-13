@@ -123,6 +123,10 @@
             h('button', { class: 'btn', onclick: () => Lab.apps.terminal(m, 'ps') }, t('Windows PowerShell')),
             u ? h('button', { class: 'btn', onclick: () => changePassword(u, { title: t('Change password') }) }, t('Change password...')) : null,
             h('button', { class: 'btn', onclick: () => systemProperties(m) }, t('System properties...')),
+            h('button', { class: 'btn', onclick: () => Lab.apps.rdp(m) }, t('Remote Desktop Connection')),
+            h('button', { class: 'btn', onclick: () => Lab.apps.rdpSettings(m) }, t('Remote Desktop settings...')),
+            h('button', { class: 'btn', onclick: () => Lab.apps.firewall(m) }, t('Windows Defender Firewall...')),
+            h('button', { class: 'btn', onclick: () => Lab.apps.sessions(m) }, t('Remote sessions...')),
             h('button', { class: 'btn', onclick: () => { dir.signOut(m); } }, t('Sign out'))));
         };
         unsub = dir.on(render);

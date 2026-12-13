@@ -207,7 +207,7 @@ with sync_playwright() as p:
 
     # ---------- Lab Guide ----------
     ev("Lab.wm.closeAll()"); pg.click('.dicon:has-text("Lab Guide")'); pg.wait_for_timeout(150)
-    ok('Lab Guide lists 14 exercises', pg.locator('.g-item').count()==14)
+    ok('Lab Guide lists the exercises', pg.locator('.g-item').count()>=14)
     pg.click(".g-item:has-text('Find who locked Yvette')"); pg.click(".g-actions .btn:has-text('Show a hint')"); pg.wait_for_timeout(50)
     ok('hint revealed', pg.locator('.g-hints li').count()==1)
     pg.click(".g-actions .btn:has-text('Check my work')"); ok('check fails before work is done', pg.locator('.g-main .note:not(.good)').count()>=1 and not ev("!!(Lab.dir.data.guide&&Lab.dir.data.guide.done&&Lab.dir.data.guide.done.ex4)"))
@@ -221,6 +221,44 @@ with sync_playwright() as p:
     ev("Lab.dir.update(Lab.dir.resolve('ykamikazi'),{locked:false})")
     pg.fill(".g-quiz input", "pc-021"); pg.click(".g-actions .btn:has-text('Check my work')"); pg.wait_for_timeout(60)
     ok('check passes and exercise is marked done', pg.locator('.g-main .note.good').count()>=1 and ev("Lab.dir.data.guide.done.ex4===true") and pg.locator('.g-item .num.ok').count()==1)
+
+
+    # ---------- Remote Desktop, sessions, firewall ----------
+    ev("Lab.wm.closeAll(); (()=>{const m=Lab.dir.machineByName('PC-001'); m.loggedOn=null; Lab.dir.signIn(m,'CORP\\\\Administrator','P@ssw0rd!2026'); Lab.apps.rdpSettings(m);})()"); pg.wait_for_timeout(120)
+    pg.locator('.dlg input[type=checkbox]').first.check(); btn('OK'); pg.wait_for_timeout(80)
+    ok('RDP settings dialog turns RDP and the firewall rules on', ev("Lab.dir.cfg(Lab.dir.machineByName('PC-001')).rdp.enabled") and ev("Lab.dir.fwAllows(Lab.dir.machineByName('PC-001'),'TCP',3389)"))
+    ev("Lab.dir.addLocalMember(Lab.dir.machineByName('PC-001'),'Remote Desktop Users','CORP\\\\lbukuru')")
+    ev("Lab.wm.closeAll(); Lab.apps.rdp(Lab.dir.machineByName('PC-002'),'PC-001')"); pg.wait_for_timeout(100)
+    pg.click(".panel .btn:text-is('Connect')"); pg.wait_for_timeout(60)
+    pg.locator('.dlg input[type=password]').fill('wrong'); btn('OK'); pg.wait_for_timeout(120)
+    ok('wrong RDP password shows the Windows message', 'credentials did not work' in pg.locator('.dlg').last.inner_text()); btn('OK'); pg.wait_for_timeout(50)
+    pg.click(".panel .btn:text-is('Connect')"); pg.wait_for_timeout(60)
+    pg.locator('.dlg input[type=password]').fill('Welcome@2026'); btn('OK'); pg.wait_for_timeout(150)
+    ok('RDP asks before disconnecting the signed-in user', 'will be disconnected' in pg.locator('.dlg').last.inner_text()); btn('Yes'); pg.wait_for_timeout(200)
+    ok('RDP session window opens', pg.locator('.win-name:text("PC-001 - Remote Desktop Connection")').count()==1 and ev("Lab.dir.sessionsOf(Lab.dir.machineByName('PC-001')).some(s=>s.user==='lbukuru'&&s.state==='Active')"))
+    pg.click(".session .btn:text-is('Command Prompt')"); pg.wait_for_timeout(120)
+    pg.keyboard.type('whoami'); pg.keyboard.press('Enter'); pg.wait_for_timeout(80)
+    ok('terminal inside the RDP session runs as the remote user', 'corp\\lbukuru' in pg.locator('.term').inner_text())
+    ev("Lab.wm.close([...Lab.wm.wins.keys()].find(k=>k.startsWith('cmd')))")
+    pg.click(".session .btn:text-is('Disconnect')"); pg.wait_for_timeout(100)
+    ok('Disconnect closes the window and keeps the session', pg.locator('.win-name:text("PC-001 - Remote Desktop Connection")').count()==0 and ev("Lab.dir.sessionsOf(Lab.dir.machineByName('PC-001')).some(s=>s.user==='lbukuru'&&s.state==='Disc')"))
+    ev("Lab.wm.closeAll(); Lab.apps.sessions(Lab.dir.machineByName('PC-001'))"); pg.wait_for_timeout(100)
+    pg.locator(".listpane tbody tr:has-text('lbukuru')").click(); pg.click(".tools .tb:has-text('Sign off')"); pg.wait_for_timeout(80)
+    ok('Remote Sessions manager signs a session off', ev("!Lab.dir.sessionsOf(Lab.dir.machineByName('PC-001')).some(s=>s.user==='lbukuru')"))
+    ev("Lab.wm.closeAll(); Lab.apps.firewall(Lab.dir.machineByName('PC-001'))"); pg.wait_for_timeout(120)
+    pg.locator(".listpane tbody tr:has-text('Remote Desktop - User Mode (TCP-In)')").click(); pg.click(".tools .tb:has-text('Disable rule')"); pg.wait_for_timeout(60)
+    ok('Firewall window disables a rule and RDP is blocked', ev("!Lab.dir.fwAllows(Lab.dir.machineByName('PC-001'),'TCP',3389)"))
+    pg.click(".tools .tb:has-text('Enable rule')"); pg.wait_for_timeout(60)
+    ok('Firewall window enables it again', ev("Lab.dir.fwAllows(Lab.dir.machineByName('PC-001'),'TCP',3389)"))
+    pg.click(".tools .tb:has-text('New Rule')"); pg.locator('.dlg input[type=text]').nth(0).fill('Allow web test'); pg.locator('.dlg input[type=text]').nth(1).fill('8080'); btn('Finish'); pg.wait_for_timeout(80)
+    ok('New inbound rule is created', ev("Lab.dir.cfg(Lab.dir.machineByName('PC-001')).fw.rules.some(r=>r.name==='Allow web test'&&r.port==='8080')"))
+    # a normal user cannot change the firewall of their own PC
+    ev("Lab.wm.closeAll(); Lab.apps.firewall(Lab.dir.machineByName('PC-004'))"); pg.wait_for_timeout(100)
+    pg.locator(".listpane tbody tr").first.click(); pg.click(".tools .tb:has-text('Enable rule')"); pg.wait_for_timeout(60)
+    ok('normal user is refused firewall changes', 'must be an administrator' in pg.locator('.dlg').last.inner_text()); btn('OK')
+    # Lab Guide has the 7 new exercises
+    ev("Lab.wm.closeAll(); Lab.apps.guide()"); pg.wait_for_timeout(100)
+    ok('Lab Guide now lists 21 exercises', pg.locator('.g-item').count()==21)
 
     # persistence across reload
     ev("Lab.dir.createUser({name:'Keep Me',sam:'keepme',container:Lab.dir.DN_USERS})"); pg.reload(); pg.wait_for_timeout(300)

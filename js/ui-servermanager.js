@@ -32,6 +32,9 @@
               { label: t('Event Viewer'), run: () => Lab.apps.eventviewer() },
               { label: t('Group Policy: Default Domain Policy'), run: () => Lab.apps.policy() },
               { label: t('Active Directory Recycle Bin (Deleted Objects)'), run: () => Lab.apps.deleted() },
+              { label: t('Remote Desktop Connection'), run: () => Lab.apps.rdp(dc()) },
+              { label: t('Windows Defender Firewall with Advanced Security'), run: () => Lab.apps.firewall(dc()) },
+              { label: t('Remote Sessions'), run: () => Lab.apps.sessions(dc()) },
               { label: t('Windows PowerShell'), run: () => Lab.apps.terminal(dc(), 'ps') },
               { label: t('Command Prompt'), run: () => Lab.apps.terminal(dc(), 'cmd') },
               { label: t('Lab Network'), run: () => Lab.apps.network() },
@@ -61,10 +64,10 @@
           } else if (page === 'local') {
             const c = dc();
             main.append(head(t('Local Server')), h('div', { class: 'sm-body' }, h('div', null, h('h2', null, t('Properties for {name}', { name: c.name })), kv([
-              [t('Computer name'), c.name], [t('Domain'), D.name], [t('Windows Defender Firewall'), t('Domain: On')], [t('Remote management'), t('Enabled')],
-              [t('Remote Desktop'), t('Disabled')], [t('IPv4 address'), c.ip + ' (static)'], [t('Default gateway'), D.gateway], [t('DNS server'), D.dcIp],
+              [t('Computer name'), c.name], [t('Domain'), D.name], [t('Remote management'), t('Enabled')],
+              [t('Remote Desktop'), dir.cfg(c).rdp.enabled ? t('Enabled') : t('Disabled')], [t('Windows Defender Firewall'), t('Domain: On')], [t('IPv4 address'), c.ip + ' (static)'], [t('Default gateway'), D.gateway], [t('DNS server'), D.dcIp],
               [t('Operating system'), c.os], [t('Time zone'), '(UTC+02:00) Harare, Pretoria'],
-            ]))));
+            ])), h('div', { class: 'quick' }, h('button', { class: 'btn', onclick: () => Lab.apps.rdpSettings(c) }, t('Remote Desktop settings...')), h('button', { class: 'btn', onclick: () => Lab.apps.firewall(c) }, t('Windows Defender Firewall...')), h('button', { class: 'btn', onclick: () => Lab.apps.sessions(c) }, t('Remote sessions...')))));
           } else if (page === 'adds') {
             const c = dc();
             main.append(head(t('AD DS')), h('div', { class: 'sm-body' },
