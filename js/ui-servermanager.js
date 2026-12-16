@@ -9,10 +9,11 @@
 
   function open() {
     let unsub = null;
+    let alive = true;
     let page = 'dash';
     Lab.wm.open({
       id: 'sm', singleton: true, title: t('Server Manager'), icon: Lab.icons.server, w: 940, h: 560, x: 120, y: 14,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const nav = h('div', { class: 'sm-nav', role: 'navigation' });
         const main = h('div', { class: 'sm-main' });
@@ -77,7 +78,7 @@
             main.append(head(pages.find((p) => p[0] === page)[1]), h('div', { class: 'sm-body' }, h('div', { class: 'welcome' }, h('h2', { style: 'margin:0' }, t('This role is not installed yet')), h('p', null, t('It is planned for a later release of the lab. Active Directory, users, groups, OUs, computers and the terminals are available now.')))));
           }
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('sm')) render(); });
+        unsub = dir.on(() => { if (alive) render(); });
         render();
       },
     });

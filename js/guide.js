@@ -424,6 +424,182 @@
         return good('A remote session was disconnected and then signed off on PC-001.');
       },
     },
+    {
+      id: 'gui1', gui: true, level: 'Beginner', topic: 'Remote Desktop (GUI only)', title: 'Turn on Remote Desktop on a domain PC',
+      goal: 'Using only the mouse, enable Remote Desktop on PC-005. You must be an administrator to do it.',
+      hints: ['Divine Irakoze, a normal user, is signed in on PC-005. Sign her out first, then sign in as an administrator.', 'The domain administrator is CORP\\Administrator with password P@ssw0rd!2026.', 'The setting is in the PC session window: Remote Desktop settings.'],
+      steps: [
+        { t: 'Sign out the current user and sign in as the administrator.', ui: 'Lab Network > PC-005 > Open session > Sign out. Then Sign in... > CORP\\Administrator / P@ssw0rd!2026' },
+        { t: 'Open the setting and turn it on. Windows also opens the firewall for Remote Desktop.', ui: 'PC session > Remote Desktop settings... > tick "Allow remote connections to this computer" > OK' },
+        { t: 'Check the Lab Network tile: Remote Desktop now says Enabled.', ui: 'Lab Network > PC-005 > Remote Desktop: Enabled' },
+      ],
+      explain: 'Remote Desktop is off on every new PC. Turning it on in settings does two jobs: it enables the feature and opens the firewall rules for port 3389.',
+      check: (d) => {
+        const m = d.machineByName('PC-005'), c = d.cfg(m);
+        if (!c.rdp.enabled) return bad('Remote Desktop is still off on PC-005.');
+        if (!d.fwAllows(m, 'TCP', 3389)) return bad('Remote Desktop is on, but the firewall still blocks port 3389.');
+        return good('Remote Desktop is on and the firewall allows it on PC-005.');
+      },
+    },
+    {
+      id: 'gui2', gui: true, level: 'Beginner', topic: 'Remote Desktop (GUI only)', title: 'A standard user is refused',
+      goal: 'Try to connect from PC-006 to PC-005 as CORP\\enkurunziza. Read the message: the password is right, but the connection is refused.',
+      hints: ['Eric Nkurunziza is signed in on PC-006. Open his session there.', 'Use Remote Desktop Connection, computer PC-005, and the password Welcome@2026.', 'The refusal is about permission, not about the password.'],
+      steps: [
+        { t: 'Open his session and start Remote Desktop Connection.', ui: 'Lab Network > PC-006 > Open session > Remote Desktop Connection' },
+        { t: 'Connect to PC-005 with his own account.', ui: 'Computer PC-005 > Connect > CORP\\enkurunziza / Welcome@2026' },
+        { t: 'You get: "The connection was denied because the user account is not authorized for remote login." That is the lesson.' },
+      ],
+      explain: 'Authentication (a correct password) is not authorization. Only administrators and members of Remote Desktop Users may connect.',
+      check: (d) => {
+        const f = d.data.flags || {};
+        if (!(f.rdpDenied || {})['PC-005']) return bad('Connect to PC-005 as enkurunziza. (Remote Desktop must be on first: exercise 1.)');
+        return good('You saw the "not authorized for remote login" refusal.');
+      },
+    },
+    {
+      id: 'gui3', gui: true, level: 'Beginner', topic: 'Remote Desktop (GUI only)', title: 'Authorize the user and connect',
+      goal: 'Add Eric Nkurunziza to Remote Desktop Users on PC-005, then connect from PC-006 as him.',
+      hints: ['The permission is set on the target PC, PC-005, in Remote Desktop settings.', 'Use Add... and pick Eric Nkurunziza from the list.', 'Divine is signed in on PC-005, so Windows asks before disconnecting her. Say Yes.'],
+      steps: [
+        { t: 'On PC-005 as the administrator, add the user.', ui: 'PC-005 session > Remote Desktop settings... > Add... > Eric Nkurunziza > OK > OK' },
+        { t: 'Connect again from PC-006.', ui: 'PC-006 session > Remote Desktop Connection > PC-005 > CORP\\enkurunziza / Welcome@2026 > Yes' },
+        { t: 'A remote desktop window opens, showing PC-005.' },
+      ],
+      explain: 'Because only one person can use a Windows PC at a time, a remote connection locks the person at the keyboard. That is why Windows asks you to confirm.',
+      check: (d) => {
+        const m = d.machineByName('PC-005'), u = d.resolve('enkurunziza', ['user']);
+        if (!d.expandIds(d.cfg(m).groups['Remote Desktop Users']).has(u.id)) return bad('Eric is not in Remote Desktop Users on PC-005 yet.');
+        if (!d.data.events.some((e) => e.id === 4624 && e.computer === 'PC-005' && lc(e.target) === 'enkurunziza' && e.type === 10)) return bad('He is authorized. Now connect from PC-006.');
+        return good('Eric is authorized and connected to PC-005 with Remote Desktop.');
+      },
+    },
+    {
+      id: 'gui4', gui: true, level: 'Beginner', topic: 'Remote Desktop (GUI only)', title: 'Work in the remote desktop as a standard user',
+      goal: 'Look around the remote desktop of PC-005 as Eric. Open its Start menu, see what he can and cannot do, then disconnect.',
+      quiz: [{ label: 'Name one administrator tool that is missing from his Start menu', answer: 'firewall' }],
+      hints: ['The remote desktop has its own taskbar and Start menu at the bottom.', 'Compare with the administrator\'s Start menu: Event Viewer, Remote Desktop settings, Windows Defender Firewall.', 'Disconnect is in the Start menu and on the blue bar at the top.'],
+      steps: [
+        { t: 'In the remote desktop window open the Start menu and read the list.', ui: 'Remote desktop of PC-005 > Start button' },
+        { t: 'Open Command Prompt there: it belongs to PC-005, not to PC-006.', ui: 'Start > Command Prompt' },
+        { t: 'Disconnect. The session keeps running on PC-005.', ui: 'Start > Disconnect (or the cross on the blue bar)' },
+      ],
+      explain: 'A standard user gets the same desktop but none of the administration tools. Everything that opens inside the remote window runs on the remote PC with the remote user\'s rights.',
+      check: (d, ans) => {
+        const ok = d.data.events.some((e) => e.id === 4779 && e.computer === 'PC-005' && lc(e.target) === 'enkurunziza');
+        if (!ok) return bad('Connect as Eric (exercise 3), then disconnect the remote session.');
+        if (!/firewall|event viewer|settings|sessions/i.test((ans && ans[0]) || '')) return bad('Which administrator tool is missing from his Start menu? Type its name.');
+        return good('You saw the standard user limits and disconnected.');
+      },
+    },
+    {
+      id: 'gui5', gui: true, level: 'Intermediate', topic: 'Remote Desktop (GUI only)', title: 'An administrator connects from the domain controller',
+      goal: 'From the domain controller, connect to PC-005 as the domain administrator and open Windows Defender Firewall inside the remote desktop.',
+      hints: ['On the DC, Start menu > Remote Desktop Connection.', 'Administrators do not need to be in Remote Desktop Users.', 'The window title must say PC-005, not DC01.'],
+      steps: [
+        { t: 'Open Remote Desktop Connection on the domain controller.', ui: 'Start menu (bottom left) > Remote Desktop Connection' },
+        { t: 'Connect to PC-005 as the administrator.', ui: 'Computer PC-005 > Connect > CORP\\Administrator / P@ssw0rd!2026 > Yes' },
+        { t: 'Inside the remote desktop open the firewall. Its title shows PC-005: you are changing that PC.', ui: 'Remote desktop > Start > Windows Defender Firewall' },
+      ],
+      explain: 'This is how administrators manage servers and PCs without leaving their desk. The tools you open belong to the remote computer.',
+      check: (d) => d.data.events.some((e) => e.id === 4624 && e.computer === 'PC-005' && lc(e.target) === 'administrator' && e.type === 10 && e.caller === 'DC01')
+        ? good('The administrator connected to PC-005 from the domain controller.') : bad('No administrator Remote Desktop sign-in from DC01 to PC-005 yet.'),
+    },
+    {
+      id: 'gui6', gui: true, level: 'Intermediate', topic: 'Remote Desktop (GUI only)', title: 'A workgroup PC: names do not work',
+      goal: 'Add a PC that is not in the domain, enable Remote Desktop on it, and connect to it from the domain controller. First try its name, then its IP address.',
+      hints: ['Lab Builder adds a PC that starts in a workgroup. Its local administrator is labadmin with password Local#Admin1.', 'A workgroup PC has no DNS record, so its name cannot be resolved. Its IP address is in Lab Network.', 'Domain accounts mean nothing to a workgroup PC. Use .\\labadmin.'],
+      steps: [
+        { t: 'Add the PC and turn on Remote Desktop on it.', ui: 'Lab Builder > Add PC... > WG-PC1. Lab Network > WG-PC1 > Sign in... > labadmin / Local#Admin1 > Remote Desktop settings... > tick > OK' },
+        { t: 'From the DC try the name. It fails: "Remote Desktop can\'t find the computer".', ui: 'Start > Remote Desktop Connection > Computer WG-PC1' },
+        { t: 'Use the IP address and the local administrator.', ui: 'Computer = the IP shown in Lab Network, user .\\labadmin, password Local#Admin1' },
+      ],
+      explain: 'Only domain-joined computers register in the domain DNS. A workgroup PC authenticates only its own local accounts, so CORP\\Administrator would not work either.',
+      check: (d) => {
+        const w = d.data.machines.find((x) => !x.isDC && !x.joined && d.cfg(x).rdp.enabled);
+        if (!w) return bad('Add a workgroup PC in Lab Builder and enable Remote Desktop on it.');
+        const f = d.data.flags || {};
+        const tried = Object.keys(f.rdpNoName || {}).some((k) => lc(k) === lc(w.name));
+        if (!tried) return bad('Now try to connect to ' + w.name + ' by NAME from the domain controller, and read the error.');
+        if (!d.data.events.some((e) => e.id === 4624 && e.computer === w.name && e.type === 10)) return bad('The name fails. Now connect by IP address as .\\labadmin.');
+        return good('The name failed, the IP address worked with the local administrator.');
+      },
+    },
+    {
+      id: 'gui7', gui: true, level: 'Intermediate', topic: 'Remote Desktop (GUI only)', title: 'Firewall restriction: allow RDP for the domain only',
+      goal: 'On PC-005, disable the Remote Desktop rule and see the connection fail. Then create your own rule that allows port 3389 only on the Domain profile.',
+      hints: ['The firewall window is in the PC session on PC-005 (as administrator).', 'Without an enabled Allow rule, inbound traffic is blocked.', 'New Rule asks for a name, protocol, port, action and profiles. Tick only Domain.'],
+      steps: [
+        { t: 'Disable the built-in rule.', ui: 'PC-005 session > Windows Defender Firewall... > select "Remote Desktop - User Mode (TCP-In)" > Disable rule' },
+        { t: 'From PC-006 try to connect as enkurunziza: "can\'t connect".', ui: 'PC-006 session > Remote Desktop Connection > PC-005' },
+        { t: 'Create the narrow rule.', ui: 'Firewall window > New Rule... > name RDP domain only, TCP, port 3389, Allow, only Domain > Finish' },
+        { t: 'Connect again from PC-006: it works.' },
+      ],
+      explain: 'A rule can be limited to the Domain, Private or Public profile. A domain PC uses the Domain profile while it can reach the domain controller, so the rule works at work but not on public Wi-Fi.',
+      check: (d) => {
+        const m = d.machineByName('PC-005'), f = d.data.flags || {};
+        if (!(f.rdpBlocked || {})['PC-005']) return bad('First disable the rule and try to connect so that you see the firewall block RDP.');
+        const r = d.cfg(m).fw.rules.find((x) => x.enabled && x.action === 'Allow' && x.proto === 'TCP' && x.profile === 'Domain' && /3389/.test(x.port));
+        if (!r) return bad('Create an Allow rule for TCP port 3389 limited to the Domain profile.');
+        if (!d.fwAllows(m, 'TCP', 3389)) return bad('Your rule exists but the connection is still blocked. Check the RDP feature is on.');
+        return good('RDP is allowed by your Domain-only rule: "' + r.name + '".');
+      },
+    },
+    {
+      id: 'gui8', gui: true, level: 'Intermediate', topic: 'Remote Desktop (GUI only)', title: 'A Block rule always wins',
+      goal: 'With RDP working on PC-005, add an inbound Block rule for TCP 3389. See that the connection fails even though Allow rules exist. Then delete the Block rule.',
+      hints: ['New Rule has an Action: Allow or Block.', 'Windows evaluates Block rules before Allow rules.', 'Remember to delete your Block rule at the end.'],
+      steps: [
+        { t: 'Create the Block rule.', ui: 'PC-005 session > Windows Defender Firewall... > New Rule... > name Block RDP, TCP, port 3389, Block the connection > Finish' },
+        { t: 'Try to connect from PC-006: it fails although the Allow rule is on.' },
+        { t: 'Delete the Block rule.', ui: 'Select Block RDP > Delete rule > Delete' },
+        { t: 'Connect again: it works.' },
+      ],
+      explain: 'Block beats Allow. When a service stops being reachable after a change, look for Block rules, including ones created by other administrators or by Group Policy.',
+      check: (d) => {
+        const m = d.machineByName('PC-005'), f = d.data.flags || {};
+        if (!(f.blockRuleSeen || {})['PC-005']) return bad('Create an inbound Block rule for TCP 3389 on PC-005.');
+        if (d.cfg(m).fw.rules.some((r) => r.enabled && r.action === 'Block')) return bad('Now delete the Block rule so that RDP works again.');
+        if (!d.fwAllows(m, 'TCP', 3389)) return bad('The Block rule is gone, but RDP is still blocked. Is an Allow rule enabled?');
+        return good('You saw a Block rule override an Allow rule, and removed it.');
+      },
+    },
+    {
+      id: 'gui9', gui: true, level: 'Intermediate', topic: 'Remote Desktop (GUI only)', title: 'Disconnect and sign off a remote user',
+      goal: 'With Eric connected to PC-005, use Remote sessions as the administrator to disconnect his session, then sign it off.',
+      hints: ['Connect as Eric from PC-006 first, so that a session exists.', 'Remote sessions is in the PC-005 session window (as administrator).', 'A disconnected session still runs. Sign off ends it.'],
+      steps: [
+        { t: 'Connect as Eric again (exercise 3).' },
+        { t: 'On PC-005 as administrator open the session manager.', ui: 'PC-005 session > Remote sessions... > select enkurunziza' },
+        { t: 'Disconnect, check the status becomes Disconnected, then Sign off.', ui: 'Disconnect > Sign off' },
+      ],
+      explain: 'Disconnecting leaves programs running and the session can be resumed. Signing off closes the programs and frees the session.',
+      check: (d) => {
+        const ev = d.data.events.filter((e) => e.computer === 'PC-005' && lc(e.target) === 'enkurunziza');
+        const dis = ev.filter((e) => e.id === 4779 && /^RDP-Tcp#/.test(e.sessionName || '') && e.subject !== 'enkurunziza');
+        if (!dis.length) return bad('An administrator must disconnect Eric\'s remote session (Remote sessions > Disconnect).');
+        const last = dis[dis.length - 1];
+        return ev.some((e) => e.id === 4634 && e.type === 10 && e.n > last.n) ? good('The session was disconnected and then signed off by an administrator.') : bad('Disconnected. Now sign the session off.');
+      },
+    },
+    {
+      id: 'gui10', gui: true, level: 'Advanced', topic: 'Remote Desktop (GUI only)', title: 'The person at the keyboard',
+      goal: 'Connect remotely to a PC where someone is working. See what that person sees, then let them reconnect.',
+      hints: ['First make sure a normal user is signed in on PC-005: sign out and sign in as CORP\\dirakoze (Welcome@2026).', 'Connect from PC-006 as the administrator and confirm that the user will be disconnected.', 'Open that user\'s session on PC-005: it is locked. After the remote session is gone, press Reconnect.'],
+      steps: [
+        { t: 'Make Divine the user at the keyboard of PC-005.', ui: 'Lab Network > PC-005 > Sign out, then Sign in... > CORP\\dirakoze / Welcome@2026' },
+        { t: 'From PC-006 connect to PC-005 as the administrator and confirm.', ui: 'PC-006 session > Remote Desktop Connection > PC-005 > CORP\\Administrator / P@ssw0rd!2026 > Yes' },
+        { t: 'Open Divine\'s session on PC-005: "This PC is locked" and Reconnect is disabled while the remote user is connected.', ui: 'Lab Network > PC-005 > Open session' },
+        { t: 'Sign the remote session off (Start > Sign out in the remote desktop), then press Reconnect on PC-005.' },
+      ],
+      explain: 'Windows keeps the local session and its programs, but it locks the screen while someone else uses the PC remotely. Warn colleagues before you connect to a workstation.',
+      check: (d) => {
+        const ev = d.data.events.filter((e) => e.computer === 'PC-005' && lc(e.target) === 'dirakoze');
+        const lock = ev.filter((e) => e.id === 4779 && e.caller === 'Console');
+        if (!lock.length) return bad('Sign Divine in on PC-005, then connect remotely as another user so that her session is disconnected.');
+        return ev.some((e) => e.id === 4778 && e.sessionName === 'Console' && e.n > lock[lock.length - 1].n) ? good('Divine\'s session was disconnected by the remote connection and she reconnected.') : bad('Her session is locked. When the remote user is gone, open her session and press Reconnect.');
+      },
+    },
   ];
 
   Lab.guide = { exercises: EXERCISES, walk };

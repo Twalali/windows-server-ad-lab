@@ -750,6 +750,7 @@
       if (!r.name || !String(r.name).trim()) throw new DirError('The rule needs a name.', 'Invalid');
       if (f.rules.some((x) => lc(x.name) === lc(r.name))) throw new DirError('Cannot create a file when that file already exists.', 'AlreadyExists');
       if (r.port !== 'Any' && !/^\d{1,5}([-,]\d{1,5})*$/.test(String(r.port))) throw new DirError('The port must be a number, a list (80,443), a range (5000-5100) or Any.', 'Invalid');
+      if (r.action === 'Block') { this.data.flags = this.data.flags || {}; (this.data.flags.blockRuleSeen = this.data.flags.blockRuleSeen || {})[m.name] = true; }
       f.rules.push({ name: r.name, group: r.group || '', enabled: r.enabled !== false, dir: 'Inbound', action: r.action || 'Allow', proto: r.proto || 'TCP', port: String(r.port || 'Any'), profile: r.profile || 'Any' });
       this.changed();
     },
@@ -818,6 +819,7 @@
       const t = this.resolveTarget(from, targetName);
       this.data.flags = this.data.flags || {};
       if (t && t.id === from.id) return { ok: false, code: 'self', message: "Remote Desktop can't connect to the same computer that you are currently using. Specify the name of a different computer." };
+      if (!t) { this.data.flags.rdpNoName = this.data.flags.rdpNoName || {}; this.data.flags.rdpNoName[String(targetName).trim()] = true; this.save(); }
       if (!t) return { ok: false, code: 'noname', message: 'Remote Desktop can\'t find the computer "' + targetName + '". This might mean that "' + targetName + '" does not belong to the specified network. Verify the computer name and domain that you are trying to connect to.' };
       const why = this.rdpWhy(t);
       if (why) { this.noteRdp(t, why); return { ok: false, code: 'cantconnect', why, message: cant }; }
@@ -832,6 +834,11 @@
           return { ok: false, code: 'badcreds', message: 'The user name or password is incorrect.' };
         }
       } else {
+        if (this.trustBroken(t)) {
+          this.logOn(t.name, Object.assign({ id: 4625, level: 'Audit Failure', target: acct.sam, status: { reason: 'The trust relationship between this workstation and the primary domain failed.', code: '0xC000018D', sub: '0xC0000000' } }, callerInfo));
+          this.changed();
+          return { ok: false, code: 'trust', message: 'The trust relationship between this workstation and the primary domain failed.' };
+        }
         const att = this._attempt(rawUser, pwd, t, Object.assign({ domainAuth: true }, callerInfo));
         if (!att.ok) { this.changed(); return att; }
         user = att.user;
@@ -839,6 +846,7 @@
       const sam = user ? user.sam : D.localAdmin;
       if (!this.rdpAuthorized(t, { sam, local: !user })) {
         this.logOn(t.name, Object.assign({ id: 4625, level: 'Audit Failure', target: sam, status: { reason: 'The user has not been granted the requested logon type at this machine.', code: '0xC000015B', sub: '0xC000015B' } }, callerInfo, { type: 10 }));
+        (this.data.flags.rdpDenied = this.data.flags.rdpDenied || {})[t.name] = true;
         this.changed();
         return { ok: false, code: 'denied', message: 'The connection was denied because the user account is not authorized for remote login.' };
       }
@@ -861,6 +869,14 @@
       }
       this.changed();
       return { ok: true, session: s, target: t };
+    },
+    reconnectConsole(m) {
+      const c = this.cfg(m);
+      if (!m.loggedOn || !c.consoleDisc) return;
+      if (c.sessions.some((s) => s.state === 'Active')) throw new DirError('This PC is being used remotely. Ask the remote user to disconnect first.', 'Invalid');
+      c.consoleDisc = false;
+      this.logOn(m.name, { id: 4778, target: m.loggedOn, caller: 'Console', sessionName: 'Console' });
+      this.changed();
     },
     disconnectSession(m, id, quiet) {
       const c = this.cfg(m);

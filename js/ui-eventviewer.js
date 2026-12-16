@@ -9,10 +9,11 @@
 
   function open(computer) {
     let unsub = null;
+    let alive = true;
     const st = { computer: computer || dir.domain.dcName, id: '', level: '', q: '', sel: null };
     Lab.wm.open({
       id: 'evv', singleton: true, title: t('Event Viewer'), icon: Lab.icons.log, w: 980, h: 600, x: 130, y: 16,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const comp = h('select', { 'aria-label': t('Computer') });
         const lvl = h('select', { 'aria-label': t('Level') }, h('option', { value: '' }, t('All events')), h('option', { value: 'Audit Success' }, t('Audit Success')), h('option', { value: 'Audit Failure' }, t('Audit Failure')));
@@ -59,7 +60,7 @@
           else detail.appendChild(h('p', { class: 'hint' }, t('Select an event to see its details.')));
           status.textContent = t('Security - {n} events shown of {total} on {c}', { n: Math.min(evs.length, 400), total, c: st.computer });
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('evv')) draw(); });
+        unsub = dir.on(() => { if (alive) draw(); });
         draw();
       },
     });

@@ -11,10 +11,11 @@
   /* ---------------- Deleted Objects ---------------- */
   function deletedObjects() {
     let unsub = null;
+    let alive = true;
     let sel = null;
     Lab.wm.open({
       id: 'bin', singleton: true, title: t('Deleted Objects'), icon: Lab.icons.bin, w: 860, h: 480, x: 150, y: 30,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const banner = h('div');
         const list = h('div', { class: 'listpane', style: 'flex:1;overflow:auto;background:#fff' });
@@ -63,7 +64,7 @@
           rest.disabled = restTo.disabled = !entry();
           status.textContent = t('{n} deleted objects', { n: items.length });
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('bin')) draw(); });
+        unsub = dir.on(() => { if (alive) draw(); });
         draw();
       },
     });
@@ -94,7 +95,7 @@
                 ok.textContent = t('The policy was updated.');
               } catch (e) { msg.textContent = e.message; }
             } }, t('Apply')),
-            h('button', { class: 'btn', onclick: () => { try { dir.setPolicy({ historyCount: 24, maxAgeDays: 42, minAgeDays: 0, minLength: 7, complexity: true, lockoutThreshold: 5, lockoutDurationMin: 30, lockoutWindowMin: 30 }); Lab.wm.close('pol'); policy(); } catch (e) { msg.textContent = e.message; } } }, t('Restore defaults'))),
+            h('button', { class: 'btn', onclick: () => { try { dir.setPolicy({ historyCount: 24, maxAgeDays: 42, minAgeDays: 0, minLength: 7, complexity: true, lockoutThreshold: 5, lockoutDurationMin: 30, lockoutWindowMin: 30 }); Lab.wm.close(win.id); policy(); } catch (e) { msg.textContent = e.message; } } }, t('Restore defaults'))),
           msg, ok));
       },
     });
@@ -104,11 +105,12 @@
   const OSES = ['Windows 11 Pro', 'Windows 10 Pro', 'Windows 10 Enterprise', 'Windows 11 Enterprise'];
   function builder() {
     let unsub = null;
+    let alive = true;
     let tab = 'pcs';
     let sel = null;
     Lab.wm.open({
       id: 'lab', singleton: true, title: t('Lab Builder'), icon: Lab.icons.builder, w: 900, h: 540, x: 140, y: 24,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const body = h('div', { class: 'builder-body' });
         win.body.appendChild(body);
@@ -160,7 +162,7 @@
             body.appendChild(h('div', { class: 'panel' }, h('h2', null, t('Sample users')), h('p', { class: 'fine' }, t('Fill the domain with realistic accounts to practice on: bulk disabling, moving between OUs, group membership, reports.')), h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: sample }, t('Create sample users...')))));
           }
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('lab')) render(); });
+        unsub = dir.on(() => { if (alive) render(); });
         render();
       },
     });

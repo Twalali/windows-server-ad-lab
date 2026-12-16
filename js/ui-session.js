@@ -68,16 +68,16 @@
     dialog({ title: t('Computer Name/Domain Changes'), width: 440, noError: true, body: h('p', { style: 'margin:0;line-height:1.45' }, msg + ' ' + t('You must restart your computer to apply these changes.')), buttons: [{ label: t('Restart now'), primary: true, onClick: () => restartNow(m) }, { label: t('Restart later'), cancel: true }] });
   }
 
-  function systemProperties(m) {
+  function systemProperties(m, asUser) {
     const memberOf = () => (m.joined ? t('Domain: {d}', { d: D.name }) : t('Workgroup: WORKGROUP'));
     const state = h('div');
     const draw = () => { state.textContent = ''; state.appendChild(kv([[t('Computer name'), m.name], [t('Full computer name'), m.joined ? m.name.toLowerCase() + '.' + D.name : m.name], [t('Member of'), memberOf()], [t('Operating system'), m.os]])); };
     draw();
     dialog({ title: t('System Properties'), width: 480, noError: true, body: h('div', null, state, h('p', { class: 'hint' }, t('To rename this computer or change its domain or workgroup, click Change.'))), buttons: [
-      { label: t('Change...'), keep: true, onClick: () => { change(m, draw); return false; } }, { label: t('Close'), cancel: true }] });
+      { label: t('Change...'), keep: true, onClick: () => { change(m, draw, asUser); return false; } }, { label: t('Close'), cancel: true }] });
   }
-  function change(m, redraw) {
-    if (!isLocalAdmin(m)) { alertBox(t('You must be an administrator of this computer to change these settings.')); return; }
+  function change(m, redraw, asUser) {
+    if (!(asUser ? dir.isLocalAdminOn(m, asUser) : isLocalAdmin(m))) { alertBox(t('You must be an administrator of this computer to change these settings.')); return; }
     const dom = h('input', { type: 'radio', name: 'mem', checked: m.joined }), wg = h('input', { type: 'radio', name: 'mem', checked: !m.joined });
     const domName = h('input', { type: 'text', value: D.name, spellcheck: 'false' });
     const ou = h('input', { type: 'text', placeholder: 'OU=Workstations,DC=corp,DC=local', spellcheck: 'false' });
@@ -114,6 +114,14 @@
           Lab.wm.setTitle(win.id, m.name + ' - ' + fullUser(m));
           const u = userObj(m);
           root.textContent = '';
+          const cf = dir.cfg(m);
+          if (cf.consoleDisc) {
+            const act = cf.sessions.filter((x) => x.state === 'Active');
+            root.append(h('h2', null, t('This PC is locked')),
+              h('p', { class: 'note' }, act.length ? t('{u} is connected to this PC with Remote Desktop. Your session stays disconnected until they disconnect.', { u: act[0].user }) : t('Your session was disconnected by a remote connection. Reconnect to continue where you left off.')),
+              h('div', { class: 'acts' }, h('button', { class: 'btn primary', disabled: act.length > 0, onclick: () => { try { dir.reconnectConsole(m); } catch (e) { alertBox(e.message); } } }, t('Reconnect')), h('button', { class: 'btn', onclick: () => dir.signOut(m) }, t('Sign out'))));
+            return;
+          }
           const rows = [[t('Signed in as'), fullUser(m)], [t('Computer name'), m.name], [t('Member of'), m.joined ? t('Domain: {d}', { d: D.name }) : t('Workgroup: WORKGROUP')], [t('IPv4 address'), m.ip], [t('Operating system'), m.os]];
           if (u) { const pe = dir.pwdExpiresAt(u); rows.push([t('Password'), pe ? t('Expires on {d}', { d: Lab.fmtDate(pe, false) }) : t('Never expires')]); }
           root.append(h('h2', null, t('Welcome, {u}', { u: m.loggedOn })), kv(rows));
@@ -138,4 +146,5 @@
   Lab.apps.signIn = signIn;
   Lab.apps.session = session;
   Lab.apps.changePassword = changePassword;
+  Lab.apps.systemProperties = systemProperties;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -26,9 +26,10 @@
     const exs = Lab.guide.exercises;
     const st = { id: startId || exs[0].id, hints: {}, sol: {}, ans: {}, res: {} };
     let unsub = null;
+    let alive = true;
     Lab.wm.open({
       id: 'guide', singleton: true, title: t('Lab Guide'), icon: Lab.icons.guide, w: 980, h: 600, x: 120, y: 16,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const list = h('div', { class: 'g-list', role: 'listbox', 'aria-label': t('Exercises') });
         const main = h('div', { class: 'g-main' });
@@ -41,7 +42,7 @@
           list.appendChild(h('div', { class: 'g-progress' }, t('{n} of {total} done', { n, total: exs.length }), h('div', { class: 'bar' }, h('i', { style: 'width:' + Math.round((n / exs.length) * 100) + '%' }))));
           exs.forEach((e, i) => list.appendChild(h('button', { type: 'button', role: 'option', 'aria-selected': String(st.id === e.id), class: 'g-item' + (st.id === e.id ? ' on' : ''), onclick: () => { st.id = e.id; draw(); } },
             h('span', { class: 'num' + (done[e.id] ? ' ok' : '') }, done[e.id] ? t('Done') : String(i + 1)),
-            h('span', { class: 'tt' }, e.title, h('small', null, t(e.level) + ' - ' + t(e.topic))))));
+            h('span', { class: 'tt' }, e.title, h('small', null, t(e.level) + ' - ' + t(e.topic) + (e.gui ? ' - ' + t('GUI only') : ''))))));
         }
         function codeBlock(step, ex) {
           const isDc = step.on === dir.domain.dcName;
@@ -64,7 +65,7 @@
           main.textContent = '';
           const shownH = st.hints[ex.id] || 0;
           const res = st.res[ex.id];
-          main.appendChild(h('div', { class: 'g-head' }, h('h2', null, ex.title), h('span', { class: 'pill ' + ex.level.toLowerCase() }, t(ex.level)), h('span', { class: 'hint' }, t(ex.topic))));
+          main.appendChild(h('div', { class: 'g-head' }, h('h2', null, ex.title), h('span', { class: 'pill ' + ex.level.toLowerCase() }, t(ex.level)), ex.gui ? h('span', { class: 'pill gui' }, t('GUI only')) : null, h('span', { class: 'hint' }, t(ex.topic))));
           main.appendChild(h('p', { class: 'g-goal' }, h('b', null, t('Goal') + ': '), ex.goal));
           if (ex.quiz) {
             const q = h('div', { class: 'form g-quiz' });
@@ -102,7 +103,7 @@
             main.append(steps, h('div', { class: 'note good g-why' }, h('b', null, t('Why it works') + ': '), ex.explain));
           }
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('guide')) drawList(); });
+        unsub = dir.on(() => { if (alive) drawList(); });
         draw();
       },
     });

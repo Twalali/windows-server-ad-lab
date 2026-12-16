@@ -229,9 +229,10 @@
   function open() {
     const state = { dn: D.dn, sel: new Set(), last: -1, expanded: new Set([lc(D.dn)]), q: '', rows: [] };
     let unsub = null;
+    let alive = true;
     Lab.wm.open({
       id: 'aduc', singleton: true, title: t('Active Directory Users and Computers'), icon: Lab.icons.domain, w: 960, h: 580, x: 140, y: 20,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const tree = h('div', { class: 'tree', role: 'tree', 'aria-label': t('Containers') });
         const listpane = h('div', { class: 'listpane', tabindex: '0' });
@@ -384,7 +385,7 @@
           else if (e.key === 'F5') { e.preventDefault(); refresh(); }
         });
         search.addEventListener('input', () => { state.q = search.value; state.sel.clear(); draw(); });
-        unsub = dir.on(() => { if (Lab.wm.wins.has('aduc')) draw(); });
+        unsub = dir.on(() => { if (alive) draw(); });
         draw();
       },
     });

@@ -2,7 +2,7 @@
 
 A Windows Server and Active Directory simulator that runs entirely in your browser.
 No install, no internet, no fees. Works in Firefox and Chrome, including on low-RAM PCs.
-Version 1.6. Licensed under the MIT license.
+Version 1.7. Licensed under the MIT license.
 
 ![Server Manager](docs/images/server-manager.png)
 
@@ -15,6 +15,8 @@ Version 1.6. Licensed under the MIT license.
 | ![Event Viewer](docs/images/event-viewer.png) | ![Lab Network](docs/images/lab-network.png) |
 
 ![Lab Guide](docs/images/lab-guide.png)
+
+![Remote desktop](docs/images/remote-desktop.png)
 
 | Windows Defender Firewall | Remote Desktop settings | Remote sessions |
 | --- | --- | --- |
@@ -46,12 +48,15 @@ works until you close the tab. Start menu > Reset lab restores the original data
 - Command Prompt and Windows PowerShell, on the DC or on any PC you sign in to
 
 ## Lab Guide: exercises with solutions
-Open **Lab Guide** on the desktop. It has 21 exercises from beginner to advanced. For each one you can
+Open **Lab Guide** on the desktop. It has 31 exercises from beginner to advanced, including a **GUI only** track of 10 Remote Desktop exercises that never need a command. For each one you can
 show hints one at a time, show the full step-by-step solution (where to click, and the PowerShell command),
 copy a command or send it to the PowerShell window, and press **Check my work** to have the lab verify
 the result. Progress is saved in the browser.
 
 ## Remote Desktop and Windows Defender Firewall
+A Remote Desktop connection opens a **real remote screen**: the remote PC's own desktop, taskbar, Start menu and clock, with a blue connection bar. Everything you open inside it (Command Prompt, PowerShell, Event Viewer, firewall, settings, Server Manager on the DC) belongs to the remote PC and runs with the remote user's rights. A standard user's Start menu has no administrator tools. Closing the window or pressing Disconnect leaves the session running; Sign out ends it.
+
+On the PC itself, the person at the keyboard sees "This PC is locked" while a remote user is connected, and can Reconnect when the remote user leaves.
 Every PC (and the DC) has its own Remote Desktop settings, local groups and firewall.
 - **Remote Desktop is off by default.** Turn it on in PC session > Remote Desktop settings (this also opens the firewall rules), or by script with the registry value `fDenyTSConnections` plus the firewall rule group "Remote Desktop".
 - **Who may connect:** administrators of the PC, and members of the local group Remote Desktop Users (add domain users or groups).
@@ -113,6 +118,13 @@ and only an administrator can read the Security log.
 13. Which events show a user's password being reset? (4724) and changed by the user? (4723)
 14. As a normal user, join PCs until the 10 PC limit stops you.
 
+## What the Remote Desktop tests cover
+`tests/rdp-matrix.test.js` checks 70 scenarios: domain PCs, workgroup PCs and the domain controller as targets and clients;
+domain administrators, standard users, users added directly or through a group, local administrators, locked, disabled
+and expired accounts, wrong passwords; RDP off, firewall rules off, Block rules, per-profile rules, port lists and ranges,
+UDP versus TCP; names, fully qualified names and IP addresses; broken trust; powered-off targets; session limits, takeover,
+reconnect, disconnect and sign off; and the events each case writes.
+
 ## Adding another language
 All screen text goes through `Lab.t('English text')`. To add French:
 copy `lang/en.js` to `lang/fr.js`, translate the values, change `'en'` to `'fr'` in the
@@ -127,5 +139,5 @@ and call `Lab.i18n.setLang('fr')` before `js/app.js` runs.
 ## Files
 `index.html` entry point, `css/` styles, `lang/` text, `js/directory.js` domain engine,
 `js/vfs.js` files and CSV, `js/terminal.js` CMD and PowerShell engine, `js/ui-*.js` windows,
-`js/guide.js` exercises, hints, solutions and checks, `tests/` (engine tests: `node tests/engine.test.js`, `engine2`, `engine3`, `engine4`, `guide`; screen test:
+`js/guide.js` exercises, hints, solutions and checks, `tests/` (engine tests: `node tests/engine.test.js`, `engine2`, `engine3`, `engine4`, `rdp-matrix` (70 Remote Desktop scenarios), `guide` (runs every exercise solution); screen test:
 `python3 tests/ui-audit.py`, needs Playwright).

@@ -65,14 +65,24 @@
   const wm = (Lab.wm = { z: 10, wins: new Map(), n: 0 });
   const mq = () => window.innerWidth < 760;
 
+  /* A context is a nested desktop (the screen of a Remote Desktop session). Windows opened while a
+     context is active appear inside it. The active context follows the last user event. */
+  wm.ctxs = new Map();
+  wm.ctx = function () {
+    const c = Lab.ctx;
+    return c && c.desk && c.desk.isConnected ? c : null;
+  };
   wm.open = function (o) {
-    const desk = document.getElementById('desktop');
-    if (o.singleton && wm.wins.has(o.id)) {
-      const w = wm.wins.get(o.id);
+    const cx = wm.ctx();
+    const desk = cx ? cx.desk : document.getElementById('desktop');
+    const tbar = cx ? cx.tbar : document.getElementById('tb-apps');
+    const prefix = cx ? cx.key + ':' : '';
+    if (o.singleton && wm.wins.has(prefix + o.id)) {
+      const w = wm.wins.get(prefix + o.id);
       wm.restore(w.id);
       return w;
     }
-    const id = o.singleton ? o.id : (o.id || 'win') + '-' + ++wm.n;
+    const id = o.singleton ? prefix + o.id : prefix + (o.id || 'win') + '-' + ++wm.n;
     const dw = desk.clientWidth, dh = desk.clientHeight;
     const w = Math.min(o.w || 720, dw - 8);
     const hh = Math.min(o.h || 480, dh - 8);
@@ -88,12 +98,12 @@
     const body = h('div', { class: 'win-body' });
     el.append(bar, body);
     desk.appendChild(el);
-    const win = { id, el, body, titleEl, icon: o.icon || '', title: o.title, onClose: o.onClose, onFocus: o.onFocus };
+    const win = { id, el, body, titleEl, icon: o.icon || '', title: o.title, onClose: o.onClose, onFocus: o.onFocus, desk };
     wm.wins.set(id, win);
 
     const tbBtn = h('button', { class: 'tb-btn open', title: o.title, onclick: () => wm.taskClick(id) }, h('span', { html: o.icon || '', style: 'display:contents' }), h('span', null, o.title));
     win.tb = tbBtn;
-    document.getElementById('tb-apps').appendChild(tbBtn);
+    tbar.appendChild(tbBtn);
 
     el.addEventListener('mousedown', () => wm.focus(id), true);
     bar.addEventListener('dblclick', () => wm.toggleMax(id));
@@ -129,7 +139,7 @@
   wm.focus = function (id) {
     const w = wm.wins.get(id);
     if (!w) return;
-    wm.wins.forEach((x) => { x.el.classList.remove('active'); x.tb.classList.remove('active'); });
+    wm.wins.forEach((x) => { if (x.desk !== w.desk) return; x.el.classList.remove('active'); x.tb.classList.remove('active'); });
     w.el.classList.remove('min');
     w.el.classList.add('active');
     w.tb.classList.add('active');
@@ -166,9 +176,17 @@
     Array.from(wm.wins.keys()).forEach((k) => wm.close(k));
   };
 
+  ['mousedown', 'pointerdown', 'click', 'dblclick', 'keydown', 'input', 'change', 'contextmenu', 'focusin'].forEach((evn) => document.addEventListener(evn, (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[data-ctx]') : null;
+    const c = el ? wm.ctxs.get(el.getAttribute('data-ctx')) : null;
+    Lab.ctx = c || null;
+    if (Lab.dir) Lab.dir.actor = c ? c.user : 'Administrator';
+  }, true));
+
   /* ---------- dialogs ---------- */
   function dialog(o) {
-    const desk = document.getElementById('desktop');
+    const cx = wm.ctx();
+    const desk = cx ? cx.desk : document.getElementById('desktop');
     const errEl = h('p', { class: 'dlg-err', role: 'alert' });
     const back = h('div', { class: 'modal-back' });
     const api = {
@@ -219,6 +237,8 @@
   function menu(x, y, items) {
     closeMenu();
     const m = h('div', { class: 'ctx', role: 'menu' });
+    const cxm = wm.ctx();
+    if (cxm) m.setAttribute('data-ctx', cxm.key);
     items.forEach((it) => {
       if (it === '-') return m.appendChild(h('hr'));
       m.appendChild(h('button', { role: 'menuitem', type: 'button', disabled: !!it.disabled, onclick: () => { closeMenu(); it.run(); } }, it.label));

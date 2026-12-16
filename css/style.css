@@ -294,3 +294,30 @@ legend { padding: 0 6px; color: var(--ink-soft); }
 @media (max-width: 760px) { .g-list { width: 170px; } .g-main { padding: 14px; } }
 .g-code-acts .btn:not(.primary) { color: var(--ink); }
 .g-code-acts .btn:not(.primary):hover:not(:disabled) { background: #fff; }
+
+/* ---- Remote Desktop screen ---- */
+.rdp-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: linear-gradient(135deg, #0f3d3a, #1c7a6e); }
+.rdp-desk { position: absolute; inset: 0 0 36px 0; overflow: hidden; }
+.rdp-icons { position: absolute; top: 40px; left: 10px; display: grid; gap: 6px; z-index: 1; }
+.rdp-taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: #16212c; display: flex; align-items: stretch; color: #fff; z-index: 40000; }
+.rdp-start-btn { width: 44px; background: transparent; border: 0; display: grid; place-items: center; }
+.rdp-start-btn:hover { background: #2a3947; }
+.rdp-tbapps { flex: 1; display: flex; gap: 2px; padding: 0 4px; overflow: hidden; }
+.rdp-tbapps .tb-btn { font-size: 12px; }
+.rdp-tray { display: flex; align-items: center; padding: 0 12px; font-size: 11px; text-align: right; line-height: 1.25; color: #dfe8ef; }
+.rdp-start { position: absolute; left: 0; bottom: 36px; width: 270px; background: #1e2a36; color: #fff; border: 1px solid #34465a; z-index: 40001; padding: 6px 0; display: none; max-height: 100%; overflow: auto; }
+.rdp-start.on { display: block; }
+.rdp-start button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 14px; background: transparent; border: 0; color: #fff; text-align: left; }
+.rdp-start button:hover { background: #2f4156; }
+.rdp-start svg { width: 18px; height: 18px; flex: none; }
+.rdp-start hr { border: 0; border-top: 1px solid #34465a; margin: 6px 0; }
+.rdp-bar { position: absolute; top: 0; left: 50%; transform: translateX(-50%); background: #1d4f8c; color: #fff; padding: 4px 6px 4px 12px; border-radius: 0 0 6px 6px; display: flex; gap: 8px; align-items: center; font-size: 12px; z-index: 40002; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.rdp-bar svg { width: 14px; height: 14px; }
+.rdp-bar button { width: 26px; height: 22px; background: transparent; border: 0; color: #fff; display: grid; place-items: center; }
+.rdp-bar button:hover { background: #c42b1c; }
+.rdp-bar button i { width: 10px; height: 1px; background: currentColor; display: block; transform: rotate(45deg); }
+.rdp-bar button i::after { content: ""; display: block; width: 10px; height: 1px; background: currentColor; transform: rotate(90deg); }
+.rdp-screen .win { box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+.rdp-screen .modal-back { z-index: 39000; }
+
+.pill.gui { background: #d9e6f7; color: #0b3a73; }

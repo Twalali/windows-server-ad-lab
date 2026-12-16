@@ -20,14 +20,15 @@
   const fullName = (m, sam) => (lc(sam) === lc(D.localAdmin) || !m.joined ? m.name + '\\' + sam : D.netbios + '\\' + sam);
 
   /* ---------------- Remote Desktop Connection (mstsc) ---------------- */
-  function rdc(from, preset) {
+  function rdc(from, preset, asUser) {
     if (!from.online) { alertBox(t('This computer is powered off.')); return; }
-    if (!from.isDC && !from.loggedOn) { alertBox(t('Sign in to {name} first.', { name: from.name })); return; }
+    if (!from.isDC && !from.loggedOn && !asUser) { alertBox(t('Sign in to {name} first.', { name: from.name })); return; }
     Lab.wm.open({
       id: 'rdc-' + from.id, singleton: true, title: t('Remote Desktop Connection') + ' - ' + from.name, icon: Lab.icons.rdp, w: 520, h: 300, x: 220, y: 90,
       build(win) {
         const comp = h('input', { type: 'text', value: preset || '', placeholder: 'PC-001', spellcheck: 'false', 'aria-label': t('Computer') });
-        const defUser = from.isDC ? 'CORP\\Administrator' : from.joined && from.loggedOn !== D.localAdmin ? 'CORP\\' + from.loggedOn : '';
+        const who = asUser || from.loggedOn;
+        const defUser = from.isDC ? 'CORP\\Administrator' : from.joined && who && who !== D.localAdmin ? 'CORP\\' + who : '';
         const user = h('input', { type: 'text', value: defUser, placeholder: 'CORP\\username', spellcheck: 'false', 'aria-label': t('User name') });
         win.body.appendChild(h('div', { class: 'panel' }, h('h2', null, t('Remote Desktop Connection')),
           h('p', { class: 'fine' }, t('Type the name or IP address of the computer you want to connect to. You will be asked for a password.')),
@@ -50,37 +51,92 @@
     alertBox(r.message, t('Remote Desktop Connection'));
   }
 
-  /* ---------------- the connected remote session ---------------- */
+  /* ---------------- the connected remote desktop ---------------- */
+  /* A real remote screen: its own desktop, taskbar, Start menu and windows. Everything opened in it
+     (terminals, firewall, settings, event viewer...) belongs to the remote PC and runs as the remote user. */
   function session(target, sess, from) {
+    const key = 'rdp-' + target.id + '-' + sess.id;
     let unsub = null;
     let mine = false;
     Lab.wm.open({
-      id: 'rdpw-' + target.id + '-' + sess.id, singleton: true, title: target.name + ' - ' + t('Remote Desktop Connection'), icon: Lab.icons.rdp, w: 700, h: 460, x: 190, y: 40,
-      onClose: () => unsub && unsub(),
+      id: 'rdpw-' + target.id + '-' + sess.id, singleton: true, title: target.name + ' - ' + t('Remote Desktop Connection'), icon: Lab.icons.rdp, w: 940, h: 620, x: 90, y: 6,
+      onClose: () => {
+        unsub && unsub();
+        Lab.wm.ctxs.delete(key);
+        const s = dir.cfg(target).sessions.find((x) => x.id === sess.id);
+        if (!mine && s && s.state === 'Active') { try { dir.disconnectSession(target, s.id); } catch (e) { /* already gone */ } }
+      },
       build(win) {
-        const root = h('div', { class: 'session' });
-        win.body.appendChild(root);
-        const render = () => {
-          const s = dir.cfg(target).sessions.find((x) => x.id === sess.id);
+        const deskEl = h('div', { class: 'rdp-desk' });
+        const tbar = h('div', { class: 'rdp-tbapps' });
+        const clock = h('div', { class: 'rdp-tray' });
+        const startBtn = h('button', { class: 'rdp-start-btn', type: 'button', 'aria-label': t('Start') }, h('span', { class: 'winlogo' }, h('i'), h('i'), h('i'), h('i')));
+        const menu = h('div', { class: 'rdp-start' });
+        const icons = h('div', { class: 'rdp-icons' });
+        const bar = h('div', { class: 'rdp-bar' });
+        const screen = h('div', { class: 'rdp-screen', 'data-ctx': key }, deskEl, icons, h('div', { class: 'rdp-taskbar' }, startBtn, tbar, clock), menu, bar);
+        win.body.appendChild(screen);
+        const me = () => dir.cfg(target).sessions.find((x) => x.id === sess.id);
+        const ctx = { key, desk: deskEl, tbar, user: sess.user, machine: target };
+        Lab.wm.ctxs.set(key, ctx);
+        let sig = '';
+        const closeMenu = () => menu.classList.remove('on');
+        startBtn.addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('on'); });
+        screen.addEventListener('mousedown', (e) => { if (!menu.contains(e.target) && !startBtn.contains(e.target)) closeMenu(); });
+        const end = (kind) => { mine = true; try { if (kind === 'off') dir.logoffSession(target, sess.id); else dir.disconnectSession(target, sess.id); } catch (e) { mine = false; alertBox(e.message); } };
+
+        function appsFor(s) {
+          const admin = dir.isLocalAdminOn(target, s.user);
+          const domainUser = target.joined && lc(s.user) !== lc(D.localAdmin);
+          const L = [];
+          const add = (label, icon, run) => L.push({ label, icon, run });
+          add(t('Command Prompt'), 'cmd', () => Lab.apps.terminal(target, 'cmd', s.user));
+          add(t('Windows PowerShell'), 'ps', () => Lab.apps.terminal(target, 'ps', s.user));
+          if (target.isDC && admin) { add(t('Server Manager'), 'server', () => Lab.apps.servermanager()); add(t('Active Directory Users and Computers'), 'domain', () => Lab.apps.aduc()); }
+          if (admin) {
+            add(t('Event Viewer'), 'log', () => Lab.apps.eventviewer(target.name));
+            add(t('Remote Desktop settings'), 'rdp', () => rdpSettings(target, s.user));
+            add(t('Windows Defender Firewall'), 'firewall', () => firewall(target, s.user));
+            add(t('Remote Sessions'), 'rdp', () => sessions(target));
+            if (!target.isDC) add(t('System Properties'), 'props', () => Lab.apps.systemProperties(target, s.user));
+          }
+          if (domainUser) add(t('Change password'), 'key', () => { const u = dir.resolve(s.user, ['user']); if (u) Lab.apps.changePassword(u, { title: t('Change password') }); });
+          add(t('Remote Desktop Connection'), 'rdp', () => rdc(target, '', s.user));
+          return { L, admin };
+        }
+        function build(s) {
+          const { L, admin } = appsFor(s);
+          const nsig = (admin ? 'a' : 'u') + target.joined + target.isDC;
+          if (nsig === sig) return;
+          sig = nsig;
+          menu.textContent = '';
+          icons.textContent = '';
+          L.forEach((a, i) => {
+            menu.appendChild(h('button', { type: 'button', onclick: () => { closeMenu(); a.run(); } }, h('span', { html: Lab.icons[a.icon], style: 'display:contents' }), a.label));
+            if (i < 4) icons.appendChild(h('button', { class: 'dicon', type: 'button', onclick: a.run }, h('span', { class: 'ic', html: Lab.icons[a.icon] }), h('span', { class: 'lb' }, a.label)));
+          });
+          menu.appendChild(h('hr'));
+          menu.appendChild(h('button', { type: 'button', onclick: () => { closeMenu(); end('disc'); } }, h('span', { html: Lab.icons.power, style: 'display:contents' }), t('Disconnect')));
+          menu.appendChild(h('button', { type: 'button', onclick: () => { closeMenu(); end('off'); } }, h('span', { html: Lab.icons.cross, style: 'display:contents' }), t('Sign out')));
+        }
+        function render() {
+          const s = me();
           if (!target.online || !s || s.state === 'Disc') {
             const msg = !s ? t('You were signed off.') : t('The remote session was disconnected.');
+            const was = mine;
+            mine = true;
             Lab.wm.close(win.id);
-            if (!mine) alertBox(t('Your Remote Desktop Services session has ended.') + ' ' + msg, t('Remote Desktop Connection'));
+            if (!was) alertBox(t('Your Remote Desktop Services session has ended.') + ' ' + msg, t('Remote Desktop Connection'));
             return;
           }
-          const admin = dir.isLocalAdminOn(target, s.user);
-          root.textContent = '';
-          root.append(h('h2', null, t('Connected to {pc}', { pc: target.name })),
-            kv([[t('Signed in as'), fullName(target, s.user)], [t('Computer name'), target.name], [t('Operating system'), target.os], [t('IPv4 address'), target.ip], [t('Session'), 'ID ' + s.id + ' (' + s.name + ')'], [t('Connected from'), s.from]]),
-            h('div', { class: 'acts' },
-              h('button', { class: 'btn primary', onclick: () => Lab.apps.terminal(target, 'cmd', s.user) }, t('Command Prompt')),
-              h('button', { class: 'btn', onclick: () => Lab.apps.terminal(target, 'ps', s.user) }, t('Windows PowerShell')),
-              admin ? h('button', { class: 'btn', onclick: () => rdpSettings(target, s.user) }, t('Remote Desktop settings...')) : null,
-              admin ? h('button', { class: 'btn', onclick: () => firewall(target, s.user) }, t('Windows Defender Firewall...')) : null,
-              admin ? h('button', { class: 'btn', onclick: () => sessions(target) }, t('Remote sessions...')) : null,
-              h('button', { class: 'btn', onclick: () => { mine = true; try { dir.disconnectSession(target, s.id); } catch (e) { alertBox(e.message); } } }, t('Disconnect')),
-              h('button', { class: 'btn', onclick: () => { mine = true; try { dir.logoffSession(target, s.id); } catch (e) { alertBox(e.message); } } }, t('Sign out'))));
-        };
+          build(s);
+          bar.textContent = '';
+          bar.append(h('span', { class: 'bar-ic', html: Lab.icons.lock }), h('b', null, target.name), h('span', null, ' - ' + fullName(target, s.user)),
+            h('button', { type: 'button', title: t('Disconnect'), 'aria-label': t('Disconnect'), onclick: () => end('disc') }, h('i')));
+          const n = new Date();
+          clock.textContent = '';
+          clock.append(h('div', null, fullName(target, s.user), h('br'), n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+        }
         unsub = dir.on(render);
         render();
       },
@@ -90,10 +146,11 @@
   /* ---------------- Remote Sessions (Task Manager, Users tab) ---------------- */
   function sessions(preset) {
     let unsub = null;
+    let alive = true;
     const st = { machine: preset ? preset.name : D.dcName, sel: null };
     Lab.wm.open({
       id: 'rds', singleton: true, title: t('Remote Sessions'), icon: Lab.icons.rdp, w: 820, h: 400, x: 170, y: 60,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const comp = h('select', { 'aria-label': t('Computer') });
         const list = h('div', { class: 'listpane', style: 'flex:1;overflow:auto;background:#fff' });
@@ -124,7 +181,7 @@
           disc.disabled = off.disabled = st.sel == null;
           status.textContent = t('{n} sessions on {pc}', { n: rows.length, pc: st.machine });
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('rds')) draw(); });
+        unsub = dir.on(() => { if (alive) draw(); });
         draw();
       },
     });
@@ -161,6 +218,7 @@
   /* ---------------- Windows Defender Firewall with Advanced Security ---------------- */
   function firewall(m, asUser) {
     let unsub = null;
+    let alive = true;
     const st = { sel: null, group: '', q: '' };
     const canChange = () => {
       const ok = asUser ? dir.isLocalAdminOn(m, asUser) : isAdminOn(m);
@@ -169,7 +227,7 @@
     };
     Lab.wm.open({
       id: 'fw-' + m.id, singleton: true, title: t('Windows Defender Firewall with Advanced Security') + ' - ' + m.name, icon: Lab.icons.firewall, w: 960, h: 560, x: 130, y: 20,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const profs = h('div', { class: 'note good', style: 'display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:0' });
         const grp = h('select', { 'aria-label': t('Group') });
@@ -223,7 +281,7 @@
           }
           status.textContent = t('{n} inbound rules', { n: rows.length }) + ' - ' + t('Inbound connections that do not match a rule are blocked.');
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('fw-' + m.id)) draw(); });
+        unsub = dir.on(() => { if (alive) draw(); });
         draw();
       },
     });

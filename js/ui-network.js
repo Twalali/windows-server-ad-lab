@@ -9,10 +9,11 @@
 
   function open() {
     let unsub = null;
+    let alive = true;
     let selId = null;
     Lab.wm.open({
       id: 'net', singleton: true, title: t('Lab Network'), icon: Lab.icons.network, w: 940, h: 560, x: 150, y: 30,
-      onClose: () => unsub && unsub(),
+      onClose: () => { alive = false; unsub && unsub(); },
       build(win) {
         const left = h('div', { class: 'net-left' });
         const right = h('div', { class: 'net-right' });
@@ -45,7 +46,7 @@
                 try { dir.setPower(c, !c.online); } catch (e) { alertBox(e.message); }
               } }, c.online ? t('Power off') : t('Power on'))));
         }
-        unsub = dir.on(() => { if (Lab.wm.wins.has('net')) render(); });
+        unsub = dir.on(() => { if (alive) render(); });
         render();
       },
     });
